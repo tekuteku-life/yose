@@ -15,10 +15,11 @@ export function investmentAtDate(account, transactions, date, snapshot, options 
 	return { acquisitionCost, valuation };
 }
 
-export function applyInvestmentValuations(balances, accounts, transactions, date, snapshot, options = {}) {
+/** `at` lets a caller that already valued an account on this date reuse that result. */
+export function applyInvestmentValuations(balances, accounts, transactions, date, snapshot, options = {}, at = account => investmentAtDate(account, transactions, date, snapshot, options)) {
 	const result = { ...balances };
 	for (const account of accounts.filter(a => a.type === 'investment')) {
-		const value = investmentAtDate(account, transactions, date, snapshot, options).valuation;
+		const value = at(account).valuation;
 		if (value !== null) result[account.id] = value;
 	}
 	return result;

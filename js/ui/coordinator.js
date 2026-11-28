@@ -142,9 +142,7 @@ export class AppCoordinator {
 		}
 
 		// 6. Setup Theme & Collapsible Panes state
-		await this.initTheme({ isSessionValid: valid });
-		if (!valid()) return;
-		await this.applyCollapsedPanesState({ isSessionValid: valid });
+		await this.initDisplayState({ isSessionValid: valid });
 		if (!valid()) return;
 
 		// 7. Initial Render
@@ -384,18 +382,30 @@ export class AppCoordinator {
 		});
 	}
 
-	async applyCollapsedPanesState({ isSessionValid = null } = {}) {
+	/** Theme and pane state come from one settings read. If it fails, each step reads again and applies its own fallback. */
+	async initDisplayState({ isSessionValid = null } = {}) {
+		const valid = captureRenderSession(this, isSessionValid);
+		const options = { isSessionValid: valid };
+		// An expired session reads nothing here and is caught by the check below; each step also checks on entry.
+		try { options.config = await readInRenderSession(valid, () => this.db.getMasterConfig()); } catch (_) { /* Read again below. */ }
+		if (!valid()) return;
+		await this.initTheme(options);
+		await this.applyCollapsedPanesState(options);
+	}
+
+	/** `config` is the settings already read in the same session; when absent, they are read here. */
+	async applyCollapsedPanesState({ isSessionValid = null, config: provided = undefined } = {}) {
 		const valid = captureRenderSession(this, isSessionValid);
 		if (!valid()) return;
 		let collapsedMap = {};
 		try {
-			const config = await readInRenderSession(valid, () => this.db.getMasterConfig());
+			const config = provided !== undefined ? provided : await readInRenderSession(valid, () => this.db.getMasterConfig());
 			if (config?.collapsed_panes && typeof config.collapsed_panes === 'object') {
 				collapsedMap = { ...config.collapsed_panes };
 			}
 		} catch (e) {}
 
-		if (!valid()) return;
+		// An expired read yields no state (readInRenderSession discards it), so nothing below changes for an old session.
 		for (const [paneId, isCollapsed] of Object.entries(collapsedMap)) {
 			const card = document.getElementById(paneId);
 			if (card) {
@@ -586,12 +596,12 @@ export class AppCoordinator {
 		} finally { task.finished = true; task.cancelWait?.(); }
 	}
 
-	async initTheme({ isSessionValid = null } = {}) {
+	async initTheme({ isSessionValid = null, config: provided = undefined } = {}) {
 		const valid = captureRenderSession(this, isSessionValid);
 		if (!valid()) return;
 		let theme = 'system';
 		try {
-			const config = await readInRenderSession(valid, () => this.db.getMasterConfig());
+			const config = provided !== undefined ? provided : await readInRenderSession(valid, () => this.db.getMasterConfig());
 			if (config?.theme) {
 				theme = config.theme;
 			} else if (typeof localStorage !== 'undefined') {

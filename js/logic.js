@@ -57,3 +57,4 @@ export {
 
 export { buildCategoryTrend } from './logic/category_trend.js';
 
+export { yen, yenOrUnknown, signedYen } from './logic/format.js';

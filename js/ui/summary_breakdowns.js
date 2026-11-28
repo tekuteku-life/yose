@@ -2,15 +2,23 @@
  * Yoseatsume Kakeibo - Summary breakdown lists: tags, accrual/actual matrix, categories and accounts.
  */
 
-import { calculateCrossAccrualActualSummary, calculateTagSummary, escapeHtml } from '../logic.js';
+import { calculateCrossAccrualActualSummary, calculateTagSummary, escapeHtml, yen } from '../logic.js';
 import { captureRenderSession } from './render_session.js';
+import { drillItem, emptyState, expenseAndNet } from './summary_markup.js';
 
+const accountItem = (acc, meta, amounts) => drillItem(`data-filter-account="${escapeHtml(acc.id)}"`, '口座', escapeHtml(acc.name), meta, amounts);
+
+/** One render asks for the same period of the same rows several times; the result is shared and never modified. */
 export function periodTransactions(ctrl, transactions) {
 	const annual = ctrl.coordinator.analyticsTarget === 'budget' || ctrl.coordinator.analyticsGranularity === 'yearly';
-	return transactions.filter(tx => {
+	const key = annual ? `year:${ctrl.coordinator.selectedYear}` : `month:${ctrl.coordinator.currentMonth}`;
+	if (ctrl.periodCache?.transactions === transactions && ctrl.periodCache.key === key) return ctrl.periodCache.rows;
+	const rows = transactions.filter(tx => {
 		const period = tx.target_month || tx.date || '';
 		return annual ? period.startsWith(ctrl.coordinator.selectedYear) : period.slice(0, 7) === ctrl.coordinator.currentMonth;
 	});
+	ctrl.periodCache = { transactions, key, rows };
+	return rows;
 }
 
 export function renderTagAnalytics(ctrl, transactions) {
@@ -27,28 +35,9 @@ export function renderTagAnalytics(ctrl, transactions) {
 	const tagsList = tagSummary.tagList;
 
 	if (tagsList.length === 0) {
-		list.innerHTML = '<div style="color: var(--text-muted); padding: 12px; text-align: center;">該当するタグの取引はありません</div>';
+		list.innerHTML = emptyState('該当するタグの取引はありません');
 	} else {
-		list.innerHTML = tagsList.map(t => {
-			const tagName = t.tag;
-			const expenseAmt = t.expense;
-			const incomeAmt = t.income;
-			const netAmt = t.net;
-			return `
-				<div class="tx-item clickable" data-filter-tag="${escapeHtml(tagName)}" title="タッチしてこのタグの明細一覧を表示">
-					<div class="tx-info">
-						<span class="tx-title">🏷️ ${escapeHtml(tagName)} <span style="font-size: 0.75rem; color: var(--text-muted);">🔍</span></span>
-						<span class="tx-meta">${t.count}件 (収入: ¥${incomeAmt.toLocaleString()})</span>
-					</div>
-					<div style="text-align: right;">
-						<div style="font-weight: 700; color: var(--danger);">支出: ¥${expenseAmt.toLocaleString()}</div>
-						<div style="font-size: 0.8rem; color: ${netAmt >= 0 ? 'var(--success)' : 'var(--danger)'};">
-							差引: ¥${netAmt.toLocaleString()}
-						</div>
-					</div>
-				</div>
-			`;
-		}).join('');
+		list.innerHTML = tagsList.map(t => drillItem(`data-filter-tag="${escapeHtml(t.tag)}"`, 'タグ', `🏷️ ${escapeHtml(t.tag)}`, `${t.count}件 (収入: ${yen(t.income)})`, expenseAndNet(t.expense, t.net))).join('');
 
 		list.querySelectorAll('.tx-item[data-filter-tag]').forEach(item => {
 			item.addEventListener('click', () => {
@@ -73,7 +62,7 @@ export function renderCrossMatrix(ctrl, transactions, config) {
 	const summary = calculateCrossAccrualActualSummary(relevantTxs, categories);
 
 	if (summary.categories.length === 0) {
-		container.innerHTML = '<div style="color: var(--text-muted); padding: 12px; text-align: center;">費目マスタが設定されていません</div>';
+		container.innerHTML = emptyState('費目マスタが設定されていません');
 		return;
 	}
 
@@ -94,9 +83,9 @@ export function renderCrossMatrix(ctrl, transactions, config) {
 					<th>${escapeHtml(rCat.name)}</th>
 					${summary.categories.map(cCat => {
 						const amt = summary.matrix[rCat.id]?.[cCat.id] || 0;
-						return `<td>${amt > 0 ? '¥' + amt.toLocaleString() : '-'}</td>`;
+						return `<td>${amt > 0 ? yen(amt) : '-'}</td>`;
 					}).join('')}
-					<td class="cross-matrix-total-col">¥${(summary.accrualTotals[rCat.id] || 0).toLocaleString()}</td>
+					<td class="cross-matrix-total-col">${yen(summary.accrualTotals[rCat.id] || 0)}</td>
 				</tr>
 			`).join('')}
 		</tbody>
@@ -106,8 +95,8 @@ export function renderCrossMatrix(ctrl, transactions, config) {
 		<tfoot>
 			<tr class="cross-matrix-total-row">
 				<th>実態合計</th>
-				${summary.categories.map(cCat => `<td>¥${(summary.actualTotals[cCat.id] || 0).toLocaleString()}</td>`).join('')}
-				<td class="cross-matrix-total-col">¥${summary.grandTotal.toLocaleString()}</td>
+				${summary.categories.map(cCat => `<td>${yen(summary.actualTotals[cCat.id] || 0)}</td>`).join('')}
+				<td class="cross-matrix-total-col">${yen(summary.grandTotal)}</td>
 			</tr>
 		</tfoot>
 	`;
@@ -139,7 +128,7 @@ export async function renderCategoryBreakdownList(ctrl, categoriesData, config =
 	ctrl.chartController.renderChartForCategoryBreakdown(sorted);
 	list.innerHTML = sorted.length ? sorted.map(item => {
 		const pct = total > 0 ? Math.round(item.amount / total * 1000) / 10 : 0;
-		return `<div class="tx-item ${item.id === null ? '' : 'clickable'}" ${item.id === null ? 'data-income-unknown' : `data-filter-category="${escapeHtml(item.id)}"`}><div class="tx-info"><span class="tx-title">${escapeHtml(item.name)}</span><span class="tx-meta">構成比: ${pct}%${item.id === null ? '・過去月の収入内訳を取得できていません。' : ''}</span></div><div style="font-weight:700">¥${item.amount.toLocaleString()}</div></div>`;
+		return `<div class="tx-item ${item.id === null ? '' : 'clickable'}" ${item.id === null ? 'data-income-unknown' : `data-filter-category="${escapeHtml(item.id)}"`}><div class="tx-info"><span class="tx-title">${escapeHtml(item.name)}</span><span class="tx-meta">構成比: ${pct}%${item.id === null ? '・過去月の収入内訳を取得できていません。' : ''}</span></div><div style="font-weight:700">${yen(item.amount)}</div></div>`;
 	}).join('') : '<div>内訳データはありません</div>';
 	list.querySelectorAll('[data-filter-category]').forEach(item => item.addEventListener('click', () => { void ctrl.applyDrilldownFilter({ categoryId: item.dataset.filterCategory, type: income ? 'income' : 'all' }); }));
 
@@ -177,21 +166,7 @@ export async function renderAccountBalances(ctrl, summary, transactions = [], co
 
 		list.innerHTML = accounts.map(acc => {
 			const stat = accStats[acc.id];
-			const net = stat.income - stat.expense;
-			return `
-				<div class="tx-item clickable" data-filter-account="${escapeHtml(acc.id)}" title="タッチしてこの口座の明細一覧を表示">
-					<div class="tx-info">
-						<span class="tx-title">${escapeHtml(acc.name)} <span style="font-size: 0.75rem; color: var(--text-muted);">🔍</span></span>
-						<span class="tx-meta">${escapeHtml(acc.type)} (${stat.count}件 / 収入: ¥${stat.income.toLocaleString()})</span>
-					</div>
-					<div style="text-align: right;">
-						<div style="font-weight: 700; color: var(--danger);">支出: ¥${stat.expense.toLocaleString()}</div>
-						<div style="font-size: 0.8rem; color: ${net >= 0 ? 'var(--success)' : 'var(--danger)'};">
-							差引: ¥${net.toLocaleString()}
-						</div>
-					</div>
-				</div>
-			`;
+			return accountItem(acc, `${escapeHtml(acc.type)} (${stat.count}件 / 収入: ${yen(stat.income)})`, expenseAndNet(stat.expense, stat.income - stat.expense));
 		}).join('');
 	} else if (target === 'budget') {
 		// Annual account expense actuals and monthly average for selectedYear
@@ -213,17 +188,7 @@ export async function renderAccountBalances(ctrl, summary, transactions = [], co
 			const exp = accExpenses[acc.id] || 0;
 			const monthlyAvg = Math.round(exp / 12);
 			const share = totalExp > 0 ? Math.round((exp / totalExp) * 1000) / 10 : 0;
-			return `
-				<div class="tx-item clickable" data-filter-account="${escapeHtml(acc.id)}" title="タッチしてこの口座の明細一覧を表示">
-					<div class="tx-info">
-						<span class="tx-title">${escapeHtml(acc.name)} <span style="font-size: 0.75rem; color: var(--text-muted);">🔍</span></span>
-						<span class="tx-meta">年間構成比: ${share}% / 月割平均: ¥${monthlyAvg.toLocaleString()}/月</span>
-					</div>
-					<div style="text-align: right;">
-						<div style="font-weight: 700; color: var(--primary);">年間支出: ¥${exp.toLocaleString()}</div>
-					</div>
-				</div>
-			`;
+			return accountItem(acc, `年間構成比: ${share}% / 月割平均: ${yen(monthlyAvg)}/月`, `<div style="font-weight: 700; color: var(--primary);">年間支出: ${yen(exp)}</div>`);
 		}).join('');
 	} else {
 		// Assets: Confirmed and Projected Balances
@@ -233,18 +198,7 @@ export async function renderAccountBalances(ctrl, summary, transactions = [], co
 			const insInfo = acc.type === 'insurance' && acc.maturity_date
 				? ` | 満期: ${escapeHtml(acc.maturity_date)}`
 				: '';
-			return `
-				<div class="tx-item clickable" data-filter-account="${escapeHtml(acc.id)}" title="タッチしてこの口座の明細一覧を表示">
-					<div class="tx-info">
-						<span class="tx-title">${escapeHtml(acc.name)} <span style="font-size: 0.75rem; color: var(--text-muted);">🔍</span></span>
-						<span class="tx-meta">${escapeHtml(acc.type)}${insInfo}</span>
-					</div>
-					<div style="text-align: right;">
-						<div style="font-weight: 700; color: var(--primary);">¥${conf.toLocaleString()}</div>
-						<div style="font-size: 0.8rem; color: var(--text-muted);">月末予測: ¥${proj.toLocaleString()}</div>
-					</div>
-				</div>
-			`;
+			return accountItem(acc, `${escapeHtml(acc.type)}${insInfo}`, `<div style="font-weight: 700; color: var(--primary);">${yen(conf)}</div><div style="font-size: 0.8rem; color: var(--text-muted);">月末予測: ${yen(proj)}</div>`);
 		}).join('');
 	}
 

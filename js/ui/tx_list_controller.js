@@ -8,7 +8,8 @@ import { beginFormBusy } from './form_busy.js';
 import {
 	escapeHtml,
 	resolveTransactionDisplayInfo,
-	filterTransactionsByCriteria
+	filterTransactionsByCriteria,
+	yen
 } from '../logic.js';
 
 export class TransactionListController {
@@ -20,6 +21,8 @@ export class TransactionListController {
 		this.totalPages = 1;
 		this._navigationGeneration = 0;
 		this._renderGeneration = 0;
+		// Drilldown selections wait here until a current render rebuilds the filter options, even if a newer render supersedes the one that asked.
+		this.pendingFilters = null;
 		this._recentRenderGeneration = 0;
 		this._listPointers = new Map();
 		this._listWaiters = new Set();
@@ -77,6 +80,7 @@ export class TransactionListController {
 	cancelPendingRenders() {
 		this._renderGeneration++; this._recentRenderGeneration++; this._navigationGeneration++;
 		this._listPointers.clear(); this.releaseListWaiters();
+		this.pendingFilters = null;
 	}
 
 	cancelPendingOperations() {
@@ -137,6 +141,7 @@ export class TransactionListController {
 		select.value = String(this.currentPage);
 	}
 
+	/** The filters always hold an option for each value: the markup starts with 「すべて」 and only existing values are selected. */
 	populateFilterDropdowns(txs = [], masterConfig = {}) {
 		const referencedAccounts = new Set();
 		const referencedCategories = new Set();
@@ -148,7 +153,7 @@ export class TransactionListController {
 			referencedCategories.add(tx.actual_category_id);
 		}
 		const accSelect = document.getElementById('select-account-filter');
-		const currentAcc = accSelect.value || 'all';
+		const currentAcc = accSelect.value;
 		const accounts = (masterConfig?.accounts || []).filter(a => !a.is_archived || referencedAccounts.has(a.id));
 		accSelect.innerHTML = [
 			'<option value="all">すべての口座</option>',
@@ -161,7 +166,7 @@ export class TransactionListController {
 		}
 
 		const catSelect = document.getElementById('select-category-filter');
-		const currentCat = catSelect.value || 'all';
+		const currentCat = catSelect.value;
 		const categories = (masterConfig?.categories || []).filter(c => !c.is_archived || referencedCategories.has(c.id));
 		catSelect.innerHTML = [
 			'<option value="all">すべての費目</option>',
@@ -175,7 +180,7 @@ export class TransactionListController {
 		}
 
 		const tagSelect = document.getElementById('select-tag-filter');
-		const currentTag = tagSelect.value || 'all';
+		const currentTag = tagSelect.value;
 		const tagSet = new Set();
 		for (const t of txs) {
 			if (t && !t.is_deleted && Array.isArray(t.tags)) {
@@ -246,7 +251,7 @@ export class TransactionListController {
 				</div>
 				<div style="text-align: right;">
 					<div class="tx-amount ${escapeHtml(t.type)}">
-						${t.amount_pending ? '金額未入力' : `${amountPrefix}¥${Number(t.amount || 0).toLocaleString()}`}
+						${t.amount_pending ? '金額未入力' : `${amountPrefix}${yen(Number(t.amount || 0))}`}
 					</div>
 					${confirmBtnHtml} ${deleteBtnHtml}
 				</div>
@@ -254,9 +259,25 @@ export class TransactionListController {
 		`;
 	}
 
-	async renderMonthTransactions({ isSessionValid = null } = {}) {
+	/**
+	 * `filters` (account, category, tag) are selected after the filter options are rebuilt, so one render applies a drilldown.
+	 * The request keeps the requester's session check: it is dropped on lock, after re-authentication and when its render fails.
+	 */
+	async renderMonthTransactions({ isSessionValid = null, filters = null } = {}) {
 		const sessionValid = captureRenderSession(this.coordinator, isSessionValid);
 		if (!sessionValid()) return;
+		if (!filters) return this.drawMonthTransactions(sessionValid);
+		const request = { filters, valid: sessionValid };
+		this.pendingFilters = request;
+		try { return await this.drawMonthTransactions(sessionValid); }
+		catch (error) {
+			// Only a current render throws (a superseded one returns), and a newer request would have superseded it; the request is this one or already taken.
+			this.pendingFilters = null;
+			throw error;
+		}
+	}
+
+	async drawMonthTransactions(sessionValid) {
 		const generation = ++this._renderGeneration;
 		const valid = () => sessionValid() && generation === this._renderGeneration;
 		const list = document.getElementById('month-tx-list');
@@ -299,6 +320,14 @@ export class TransactionListController {
 		titleEl.textContent = title;
 
 		this.populateFilterDropdowns(txs, masterConfig);
+		const requested = this.pendingFilters;
+		this.pendingFilters = null;
+		if (requested?.valid()) for (const [id, wanted] of [['select-account-filter', requested.filters.accountId], ['select-category-filter', requested.filters.categoryId], ['select-tag-filter', requested.filters.tag]]) {
+			const select = /** @type {HTMLSelectElement} */ (document.getElementById(id));
+			// A value without an option in this list falls back to all, as rebuilding the options would.
+			select.value = wanted;
+			if (select.value !== wanted) select.value = 'all';
+		}
 
 		const filterStatus = document.getElementById('select-status-filter').value;
 		const filterAccount = document.getElementById('select-account-filter').value;

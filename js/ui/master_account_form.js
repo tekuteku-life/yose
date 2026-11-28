@@ -3,6 +3,7 @@
  */
 
 import { escapeHtml, syncInsuranceRecurringRule } from '../logic.js';
+import { optionLabel } from './option_markup.js';
 
 export function renderAccountForm(ctrl, ctx) {
 	const { config, item, title, body } = ctx;
@@ -71,7 +72,7 @@ export function renderAccountForm(ctrl, ctx) {
 							${(() => {
 								const currentDebitId = item?.debit_account_id || item?.settlement_account_id || '';
 								const eligible = (config.accounts || []).filter(a => a.id === currentDebitId || (!a.is_archived && a.id !== item?.id && ['bank', 'cash', 'asset'].includes(a.type)));
-								return eligible.map(a => `<option value="${escapeHtml(a.id)}" ${currentDebitId === a.id ? 'selected' : ''}>${escapeHtml(a.name)}${a.is_archived ? '（アーカイブ済み）' : ''} (${escapeHtml(a.type)})</option>`).join('');
+								return eligible.map(a => `<option value="${escapeHtml(a.id)}" ${currentDebitId === a.id ? 'selected' : ''}>${optionLabel(a)} (${escapeHtml(a.type)})</option>`).join('');
 							})()}
 						</select>
 					</div>
@@ -104,13 +105,13 @@ export function renderAccountForm(ctrl, ctx) {
 						<label class="form-label" for="m-acc-premium-pay-account">保険料の引落元口座</label>
 						<select id="m-acc-premium-pay-account" class="form-control">
 							<option value="">設定なし (定期ルール未生成)</option>
-							${activePayAccounts.map(a => `<option value="${escapeHtml(a.id)}" ${item?.premium_pay_account_id === a.id ? 'selected' : ''}>${escapeHtml(a.name)}${a.is_archived ? '（アーカイブ済み）' : ''} (${escapeHtml(a.type)})</option>`).join('')}
+							${activePayAccounts.map(a => `<option value="${escapeHtml(a.id)}" ${item?.premium_pay_account_id === a.id ? 'selected' : ''}>${optionLabel(a)} (${escapeHtml(a.type)})</option>`).join('')}
 						</select>
 					</div>
 					<div class="form-group">
 						<label class="form-label" for="m-acc-premium-cat">保険料の計上費目</label>
 						<select id="m-acc-premium-cat" class="form-control">
-							${activeExpenseCats.map(c => `<option value="${escapeHtml(c.id)}" ${item?.premium_category_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${c.is_archived ? '（アーカイブ済み）' : ''}</option>`).join('')}
+							${activeExpenseCats.map(c => `<option value="${escapeHtml(c.id)}" ${item?.premium_category_id === c.id ? 'selected' : ''}>${optionLabel(c)}</option>`).join('')}
 						</select>
 					</div>
 				</div>
@@ -126,7 +127,7 @@ export function renderAccountForm(ctrl, ctx) {
 		const category = config.categories?.find(candidate => candidate.id === document.getElementById('m-acc-premium-cat').value);
 		const children = (category?.subcategories || []).filter(child => !child.is_archived || child.id === preserve);
 		const select = document.getElementById('m-acc-premium-sub');
-		select.innerHTML = '<option value="">（指定なし / 費目のみ）</option>' + children.map(child => `<option value="${escapeHtml(child.id)}">${escapeHtml(child.name)}${child.is_archived ? '（アーカイブ済み）' : ''}</option>`).join('');
+		select.innerHTML = '<option value="">（指定なし / 費目のみ）</option>' + children.map(child => `<option value="${escapeHtml(child.id)}">${optionLabel(child)}</option>`).join('');
 		select.value = preserve || '';
 	};
 	updatePremiumChildren(item?.premium_subcategory_id);

@@ -1,7 +1,6 @@
-import { escapeHtml, formatDate } from '../logic.js';
+import { escapeHtml, formatDate, yenOrUnknown } from '../logic.js';
 import { captureRenderSession } from './render_session.js';
 
-const yen = value => value === null ? '未算出' : `¥${value.toLocaleString()}`;
 export class InsightsController {
 	constructor(coordinator) {
 		this.coordinator = coordinator; this.generation = 0; this.metadataGeneration = 0;
@@ -64,7 +63,7 @@ export class InsightsController {
 		if (!date.value) date.value = formatDate(new Date());
 		if (!this.investmentDirty) this.loadInvestmentDraft();
 		document.getElementById('btn-save-investment').disabled = this.investmentBusy || !active.length;
-		document.getElementById('investment-observations').innerHTML = `<table class="summary-table"><caption>投資口座の日末評価記録</caption><thead><tr><th>日付</th><th>口座</th><th>取得原価（保有商品）</th><th>口座評価額（預り金込）</th><th>操作</th></tr></thead><tbody>${all.flatMap(a => Object.entries(a.investment_history || {}).sort(([a], [b]) => b.localeCompare(a)).map(([day, value]) => `<tr><td>${escapeHtml(day)}</td><td>${escapeHtml(a.name)}</td><td>${value.acquisition_cost === undefined ? '未記録（旧形式）' : yen(value.acquisition_cost)}</td><td>${yen(value.market_value)}</td><td>${a.is_archived ? 'アーカイブ済み' : `<button type="button" class="btn btn-secondary btn-sm" data-account="${escapeHtml(a.id)}" data-delete-observation="${escapeHtml(day)}">削除</button>`}</td></tr>`)).join('')}</tbody></table>`;
+		document.getElementById('investment-observations').innerHTML = `<table class="summary-table"><caption>投資口座の日末評価記録</caption><thead><tr><th>日付</th><th>口座</th><th>取得原価（保有商品）</th><th>口座評価額（預り金込）</th><th>操作</th></tr></thead><tbody>${all.flatMap(a => Object.entries(a.investment_history || {}).sort(([a], [b]) => b.localeCompare(a)).map(([day, value]) => `<tr><td>${escapeHtml(day)}</td><td>${escapeHtml(a.name)}</td><td>${value.acquisition_cost === undefined ? '未記録（旧形式）' : yenOrUnknown(value.acquisition_cost)}</td><td>${yenOrUnknown(value.market_value)}</td><td>${a.is_archived ? 'アーカイブ済み' : `<button type="button" class="btn btn-secondary btn-sm" data-account="${escapeHtml(a.id)}" data-delete-observation="${escapeHtml(day)}">削除</button>`}</td></tr>`)).join('')}</tbody></table>`;
 		this.setFormBusy(this.investmentBusy);
 		document.getElementById('btn-save-investment').disabled = this.investmentBusy || !active.length;
 	}

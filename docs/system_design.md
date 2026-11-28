@@ -25,6 +25,7 @@
 | [バックグラウンド同期](design/background_sync.md) | インストール済みPWAの同期Worker委譲、鍵の一時保持、原子的な結果反映である。 |
 | [同期性能](design/sync_performance.md) | R/E/I-4.10の往復・転送量・GAS読取の削減、状態版ダイジェスト、新旧混在時の扱いと計測である。 |
 | [モジュール分割と重複統合](design/module_refactoring.md) | I-4.11の肥大化モジュールの分割、委譲の規則、未使用経路の削除、重複処理の統合と計測である。 |
+| [見送り候補の実施](design/deferred_refactoring.md) | I-4.12の設定読込・集計の共有、金額表示と過去集計の読み方の統一、表示部品の共通化である。 |
 | [非同期操作の開始元認証と所有権](design/async_session_boundaries.md) | 保存中操作と旧完了非干渉の横展開である。 |
 | [Auth/Coordinator/SyncStatusの開始元寿命](design/auth_session_lifecycle.md) | 認証境界の再入設計と確認状況である。 |
 | [Coordinator/SyncStatusの受入補完](design/coordinator_sync_acceptance.md) | 同期状態表示の既存assertと追加観点である。 |

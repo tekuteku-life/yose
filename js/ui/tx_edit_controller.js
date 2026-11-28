@@ -4,6 +4,7 @@
  */
 
 import { escapeHtml } from '../logic.js';
+import { optionLabel, withUnknownOption } from './option_markup.js';
 import { TagMemoInput } from './tag_memo_input.js';
 import { canonicalJsonStringify } from '../crypto.js';
 import { captureRenderSession, readInRenderSession } from './render_session.js';
@@ -116,9 +117,8 @@ export class TransactionEditController {
 			const accounts = config?.accounts || [];
 			const categories = config?.categories || [];
 			const options = (items, current) => {
-				const visible = items.filter(item => !item.is_archived || item.id === current);
-				if (current && !items.some(item => item.id === current)) visible.push({ id: current, name: `不明な項目 (${current})`, is_archived: true });
-				return visible.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}${item.is_archived ? '（アーカイブ済み）' : ''}</option>`).join('');
+				const visible = withUnknownOption(items.filter(item => !item.is_archived || item.id === current), current);
+				return visible.map(item => `<option value="${escapeHtml(item.id)}">${optionLabel(item)}</option>`).join('');
 			};
 
 			// Populate accounts
@@ -154,14 +154,14 @@ export class TransactionEditController {
 
 			const catId = tx.category_id || (categories.find(c => !c.is_archived)?.id || '');
 			catSelect.value = catId;
-			await this.coordinator.txInputController.updateSubcategories(catId, 'edit-tx-subcategory', tx.subcategory_id, false, { isSessionValid: valid });
+			await this.coordinator.txInputController.updateSubcategories(catId, 'edit-tx-subcategory', tx.subcategory_id, false, { isSessionValid: valid, config });
 			if (!valid()) return;
 			const subSelect = document.getElementById('edit-tx-subcategory');
 			subSelect.value = tx.subcategory_id || '';
 
 			const actCatId = tx.actual_category_id || catId;
 			actCatSelect.value = actCatId;
-			await this.coordinator.txInputController.updateSubcategories(actCatId, 'edit-tx-actual-subcategory', tx.actual_subcategory_id, false, { isSessionValid: valid });
+			await this.coordinator.txInputController.updateSubcategories(actCatId, 'edit-tx-actual-subcategory', tx.actual_subcategory_id, false, { isSessionValid: valid, config });
 			if (!valid()) return;
 			const actSubSelect = document.getElementById('edit-tx-actual-subcategory');
 			actSubSelect.value = tx.actual_subcategory_id || '';
@@ -239,7 +239,7 @@ export class TransactionEditController {
 			const old = parent.value;
 			parent.innerHTML = categories.map(category => `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`).join('');
 			if (categories.some(category => category.id === old)) parent.value = old;
-			await this.coordinator.txInputController.updateSubcategories(parent.value, childId, null, false, { isSessionValid: valid });
+			await this.coordinator.txInputController.updateSubcategories(parent.value, childId, null, false, { isSessionValid: valid, config });
 			if (!valid()) return;
 		}
 		this.syncActualClassification();

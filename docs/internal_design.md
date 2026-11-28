@@ -656,3 +656,14 @@ GASの`handleAction`は1要求の範囲で`withStorageReadCache`を有効にす�
 UIコントローラーは状態と公開メソッドを保持し、本体は責務ごとのモジュール関数（第1引数はコントローラー）へ委譲する。モジュール関数から別の処理を呼ぶときは、コントローラーのメソッドを経由する。これにより、インスタンス単位の差し替え、prototype上のメソッドの監視、認証寿命の検査を従来どおり保つ。
 
 YoseDBは継承の連鎖とし、公開の`db.<method>`は変えない。連鎖は、BusinessStateStore（読取・`mutateBusiness`・`encodeTransactions`）→SyncStore（受信候補・同期確定）→ReplacementStore（完全取込と送信待ち）→YoseDB（業務操作）である。GASへ埋め込む共通関数は依存のないモジュールに限り、`scripts/sync_gas_integrity.mjs`が生成ブロックとして同期・検査する。
+
+<a id="i-4-12"></a>
+## I-4.12 読込・集計の共有と表示の共通化
+
+詳細は[見送り候補の実施設計](design/deferred_refactoring.md)に従う。
+
+1回の操作で読んだ設定は、同じ操作の下位の処理へ`options.config`として渡す。受け取った処理は読まず、受け取らなければ従来どおり読む。対象は、入力欄・費目・中項目の選択肢、明細の編集画面、起動時のテーマと開閉状態（`initDisplayState`）である。起動時の共有読取が失敗した場合は渡さず、各処理が読み直して従来の既定値を適用する。読み直し中に認証が切れた場合は表示を変えない。
+
+集計画面は、描画1回の中で同じ入力の計算を共有する。月次・年次の集計は収支表と支出の推移で共有し、予定を隠す場合は推移が自分で集計する。収入の年次推移は、選択年の内訳（`yearSeries`）も同じ月別の振り分けから返す。期間内の明細は、同じ配列と同じ期間なら前回の抽出結果を使う。資産推移は、口座の評価を日付ごとに1回だけ求める。絞り込みは、明細一覧の描画1回で選択値を反映する。選択値は依頼元の認証の有効判定と一緒に`pendingFilters`に保持し、選択肢を作り直した最新の描画が、判定が有効な場合だけ反映して消す。ロック時（`cancelPendingRenders`）と、依頼した描画の失敗時は破棄する（`options.filters`）。
+
+金額は`js/logic/format.js`の`yen`（日本の桁区切り）・`yenOrUnknown`（`null`・`undefined`は「未算出」）・`signedYen`で表す。締め月の保存済み集計は`js/logic/historical_summary.js`で読む。費目別金額は数値か`total ?? confirmed`、収支総額は`*_total ?? *_confirmed ?? total_*`とし、月次・年次・収入推移・予算で同じ規則を使う。

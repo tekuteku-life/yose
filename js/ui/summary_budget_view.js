@@ -2,7 +2,8 @@
  * Yoseatsume Kakeibo - Summary annual budget progress view.
  */
 
-import { aggregateMonthlySummaries, calculateAnnualBudgetProgress, escapeHtml, generateAnnualTrajectory, resolveAnnualTargets } from '../logic.js';
+import { aggregateMonthlySummaries, calculateAnnualBudgetProgress, escapeHtml, generateAnnualTrajectory, resolveAnnualTargets, signedYen, yen, yenOrUnknown } from '../logic.js';
+import { summaryTable } from './summary_markup.js';
 
 export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 	const currentYear = ctrl.coordinator.selectedYear;
@@ -11,7 +12,6 @@ export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 	const targets = resolveAnnualTargets(budgetConfig, monthlyData.total_income);
 	const expenseBudget = targets.expense_budget, savingsTarget = targets.savings_target_amount, targetRate = targets.savings_target_rate;
 
-	const money = value => value === null ? '未算出' : `¥${value.toLocaleString()}`;
 	const expenseActual = monthlyData.total_expense;
 	const incomeActual = monthlyData.total_income;
 	const savingsActual = monthlyData.total_net;
@@ -71,7 +71,7 @@ export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 	const lblPaceDesc = document.getElementById('label-budget-pace-desc');
 
 	{
-		statExp.textContent = `${money(expenseBudget)} / ¥${expenseActual.toLocaleString()}`;
+		statExp.textContent = `${yenOrUnknown(expenseBudget)} / ${yen(expenseActual)}`;
 	}
 	{
 		barExp.style.width = `${Math.min(100, Math.max(0, progress.expense_consumption_rate))}%`;
@@ -84,11 +84,11 @@ export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 		}
 	}
 	{
-		lblExpPace.textContent = targets.valid ? `消化率: ${progress.expense_consumption_rate}% (基準ペース: ${progress.expected_pace_rate}%, 残: ${money(progress.expense_remaining)})` : '目標・残額は未算出です。';
+		lblExpPace.textContent = targets.valid ? `消化率: ${progress.expense_consumption_rate}% (基準ペース: ${progress.expected_pace_rate}%, 残: ${yenOrUnknown(progress.expense_remaining)})` : '目標・残額は未算出です。';
 	}
 
 	{
-		statSav.textContent = `${money(savingsTarget)} / ¥${savingsActual.toLocaleString()}`;
+		statSav.textContent = `${yenOrUnknown(savingsTarget)} / ${yen(savingsActual)}`;
 	}
 	{
 		barSav.style.width = `${Math.min(100, Math.max(0, progress.savings_achievement_rate))}%`;
@@ -98,9 +98,9 @@ export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 		if (!targets.valid) {
 			lblSavRate.textContent = '目標・残額は未算出です。';
 		} else if (progress.is_deficit) {
-			lblSavRate.textContent = `達成率: 0% (年間収支赤字: ¥${Math.abs(savingsActual).toLocaleString()})`;
+			lblSavRate.textContent = `達成率: 0% (年間収支赤字: ${yen(Math.abs(savingsActual))})`;
 		} else {
-			lblSavRate.textContent = `達成率: ${progress.savings_achievement_rate}% (目標残: ${money(progress.savings_remaining)})`;
+			lblSavRate.textContent = `達成率: ${progress.savings_achievement_rate}% (目標残: ${yenOrUnknown(progress.savings_remaining)})`;
 		}
 	}
 
@@ -155,48 +155,32 @@ export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 	// Table
 	const tableContainer = document.getElementById('breakdown-table-container');
 	{
-		tableContainer.innerHTML = `
-			<table class="summary-table">
-				<thead>
-					<tr>
-						<th>月</th>
-						<th>支出実績</th>
-						<th>月割予算目安</th>
-						<th>累積支出</th>
-						<th>累積予算目安</th>
-						<th>当月純貯蓄</th>
-						<th>累積純貯蓄</th>
-						<th>累積目標目安</th>
-					</tr>
-				</thead>
-				<tbody>
+		tableContainer.innerHTML = summaryTable(['月', '支出実績', '月割予算目安', '累積支出', '累積予算目安', '当月純貯蓄', '累積純貯蓄', '累積目標目安'], `
 					${trajectory.map(t => {
 						const expExceeded = expenseBudget > 0 && t.cumulative_expense > t.cumulative_budget_pace;
 						const savOnTrack = savingsTarget > 0 && t.cumulative_savings >= t.cumulative_savings_pace;
 						return `
 							<tr>
 								<td><strong>${Number(t.month)}月</strong></td>
-								<td style="color: var(--danger);">¥${t.monthly_expense.toLocaleString()}</td>
-								<td style="color: var(--text-muted);">${money(t.monthly_budget_allowance)}</td>
+								<td style="color: var(--danger);">${yen(t.monthly_expense)}</td>
+								<td style="color: var(--text-muted);">${yenOrUnknown(t.monthly_budget_allowance)}</td>
 								<td style="font-weight: 600; color: ${expExceeded ? 'var(--danger)' : 'var(--text-main)'};">
-									¥${t.cumulative_expense.toLocaleString()}
+									${yen(t.cumulative_expense)}
 								</td>
-								<td style="color: var(--text-muted);">${money(t.cumulative_budget_pace)}</td>
+								<td style="color: var(--text-muted);">${yenOrUnknown(t.cumulative_budget_pace)}</td>
 								<td style="color: ${t.monthly_savings >= 0 ? '#10b981' : 'var(--danger)'};">
-									${t.monthly_savings >= 0 ? '+' : ''}¥${t.monthly_savings.toLocaleString()}
+									${signedYen(t.monthly_savings)}
 								</td>
 								<td style="font-weight: 600; color: ${t.cumulative_savings >= 0 ? '#10b981' : 'var(--danger)'};">
-									¥${t.cumulative_savings.toLocaleString()}
+									${yen(t.cumulative_savings)}
 								</td>
 								<td style="color: var(--text-muted); font-weight: ${savOnTrack ? '600' : 'normal'};">
-									${money(t.cumulative_savings_pace)}
+									${yenOrUnknown(t.cumulative_savings_pace)}
 								</td>
 							</tr>
 						`;
 					}).join('')}
-				</tbody>
-			</table>
-		`;
+				`);
 	}
 
 	// Category budget progress breakdown list (Requirement 3.14)
@@ -219,19 +203,7 @@ export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 			// Sort by budget descending
 			catEntries.sort((a, b) => b[1].budget - a[1].budget);
 
-			catProgressContainer.innerHTML = `
-				<table class="summary-table">
-					<thead>
-						<tr>
-							<th>費目</th>
-							<th>年間予算</th>
-							<th>支出実績</th>
-							<th>残予算</th>
-							<th>消化率 (進捗)</th>
-							<th>ペース判定</th>
-						</tr>
-					</thead>
-					<tbody>
+			catProgressContainer.innerHTML = summaryTable(['費目', '年間予算', '支出実績', '残予算', '消化率 (進捗)', 'ペース判定'], `
 						${catEntries.map(([catId, p]) => {
 							const catObj = catMap.get(catId);
 							const catName = catObj ? `${escapeHtml(catObj.icon || '🏷️')} ${escapeHtml(catObj.name)}` : escapeHtml(catId);
@@ -251,10 +223,10 @@ export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 							return `
 								<tr>
 									<td><strong>${catName}</strong></td>
-									<td style="font-weight: 600;">¥${p.budget.toLocaleString()}</td>
-									<td style="color: var(--danger);">¥${p.actual.toLocaleString()}</td>
+									<td style="font-weight: 600;">${yen(p.budget)}</td>
+									<td style="color: var(--danger);">${yen(p.actual)}</td>
 									<td style="color: ${p.remaining >= 0 ? 'var(--text-main)' : 'var(--danger)'};">
-										¥${p.remaining.toLocaleString()}
+										${yen(p.remaining)}
 									</td>
 									<td style="min-width: 130px;">
 										<div style="display: flex; align-items: center; gap: 8px;">
@@ -268,9 +240,7 @@ export function renderBudgetAnalytics(ctrl, transactions, snapshot, config) {
 								</tr>
 							`;
 						}).join('')}
-					</tbody>
-				</table>
-			`;
+					`);
 		}
 	}
 

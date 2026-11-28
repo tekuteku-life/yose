@@ -2,7 +2,7 @@
  * Yoseatsume Kakeibo - Service Worker (Offline Cache Control & Forced Update)
  */
 
-const CACHE_NAME = 'yose-cache-v1.22.2';
+const CACHE_NAME = 'yose-cache-v1.22.3';
 const ASSETS_TO_CACHE = [
 	'./',
 	'./index.html',
@@ -34,6 +34,8 @@ const ASSETS_TO_CACHE = [
 	'./js/logic/canonical_json.js',
 	'./js/logic/credit_card_settlement.js',
 	'./js/logic/installment_group.js',
+	'./js/logic/historical_summary.js',
+	'./js/logic/format.js',
 	'./js/logic/data_integrity.js',
 	'./js/logic/category_trend.js',
 	'./js/logic/chart_geometry.js',
@@ -41,6 +43,8 @@ const ASSETS_TO_CACHE = [
 	'./js/ui/chart_interaction.js',
 	'./js/ui/render_session.js',
 	'./js/ui/form_busy.js',
+	'./js/ui/summary_markup.js',
+	'./js/ui/option_markup.js',
 	'./js/ui/sync_result.js',
 	'./js/ui/budget_settings_controller.js',
 	'./js/crypto.js',

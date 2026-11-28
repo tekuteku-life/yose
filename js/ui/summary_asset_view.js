@@ -2,8 +2,9 @@
  * Yoseatsume Kakeibo - Summary asset table and asset history view.
  */
 
-import { buildAssetHistory, escapeHtml, formatDate } from '../logic.js';
+import { buildAssetHistory, escapeHtml, formatDate, yen } from '../logic.js';
 import { captureRenderSession } from './render_session.js';
+import { summaryTable } from './summary_markup.js';
 
 export function renderAssetsAnalytics(ctrl, totalAssetSummary, config, externalAssets = []) {
 	const tableContainer = document.getElementById('breakdown-table-container');
@@ -18,17 +19,7 @@ export function renderAssetsAnalytics(ctrl, totalAssetSummary, config, externalA
 	const investmentAccounts = accounts.filter(a => !a.is_archived && investmentTypes.has(a.type));
 	const liabilityAccounts = accounts.filter(a => !a.is_archived && liabilityTypes.has(a.type));
 
-	tableContainer.innerHTML = `
-		<table class="summary-table">
-			<thead>
-				<tr>
-					<th>資産 / 口座名</th>
-					<th>分類・種別</th>
-					<th>評価額 / 残高</th>
-					<th>構成比</th>
-				</tr>
-			</thead>
-			<tbody>
+	tableContainer.innerHTML = summaryTable(['資産 / 口座名', '分類・種別', '評価額 / 残高', '構成比'], `
 				<tr class="summary-category-header" style="font-weight: 700;">
 					<td colspan="4">流動資産 (預貯金・現金等)</td>
 				</tr>
@@ -39,7 +30,7 @@ export function renderAssetsAnalytics(ctrl, totalAssetSummary, config, externalA
 						<tr>
 							<td>${escapeHtml(a.name)}</td>
 							<td>${escapeHtml(a.type)}</td>
-							<td style="font-weight: 600; color: var(--primary);">¥${bal.toLocaleString()}</td>
+							<td style="font-weight: 600; color: var(--primary);">${yen(bal)}</td>
 							<td>${pct}%</td>
 						</tr>
 					`;
@@ -51,13 +42,13 @@ export function renderAssetsAnalytics(ctrl, totalAssetSummary, config, externalA
 					const bal = totalAssetSummary.confirmed_balances?.[a.id] || 0;
 					const pct = Math.round((Math.max(0, bal) / Math.max(1, totalNet)) * 1000) / 10;
 					const insMeta = a.type === 'insurance' && (a.maturity_date || a.maturity_amount)
-						? `<div style="font-size: 0.75rem; color: var(--text-muted);">満期: ${escapeHtml(a.maturity_date || '未設定')}${a.maturity_amount ? ` / 満期額: ¥${Number(a.maturity_amount).toLocaleString()}` : ''}</div>`
+						? `<div style="font-size: 0.75rem; color: var(--text-muted);">満期: ${escapeHtml(a.maturity_date || '未設定')}${a.maturity_amount ? ` / 満期額: ${yen(Number(a.maturity_amount))}` : ''}</div>`
 						: '';
 					return `
 						<tr>
 							<td>${escapeHtml(a.name)}${insMeta}</td>
 							<td>${escapeHtml(a.type)}</td>
-							<td style="font-weight: 600; color: #10b981;">¥${bal.toLocaleString()}</td>
+							<td style="font-weight: 600; color: #10b981;">${yen(bal)}</td>
 							<td>${pct}%</td>
 						</tr>
 					`;
@@ -69,7 +60,7 @@ export function renderAssetsAnalytics(ctrl, totalAssetSummary, config, externalA
 						<tr>
 							<td>${escapeHtml(ast.name)}</td>
 							<td>外部資産</td>
-							<td style="font-weight: 600; color: #10b981;">¥${val.toLocaleString()}</td>
+							<td style="font-weight: 600; color: #10b981;">${yen(val)}</td>
 							<td>${pct}%</td>
 						</tr>
 					`;
@@ -79,7 +70,7 @@ export function renderAssetsAnalytics(ctrl, totalAssetSummary, config, externalA
 				</tr>
 				${liabilityAccounts.map(a => {
 					const bal = totalAssetSummary.confirmed_balances?.[a.id] || 0;
-					const formattedBal = `${bal < 0 ? '-' : ''}¥${Math.abs(bal).toLocaleString()}`;
+					const formattedBal = `${bal < 0 ? '-' : ''}${yen(Math.abs(bal))}`;
 					return `
 						<tr>
 							<td>${escapeHtml(a.name)}</td>
@@ -92,12 +83,10 @@ export function renderAssetsAnalytics(ctrl, totalAssetSummary, config, externalA
 				<tr>
 					<td><strong>負債合計</strong></td>
 					<td>負債 (credit_card / loan)</td>
-					<td style="font-weight: 700; color: var(--danger);">-¥${totalAssetSummary.liabilities.toLocaleString()}</td>
+					<td style="font-weight: 700; color: var(--danger);">-${yen(totalAssetSummary.liabilities)}</td>
 					<td>-</td>
 				</tr>
-			</tbody>
-		</table>
-	`;
+			`);
 
 	// Render Asset Allocation Chart
 	ctrl.chartController.renderChartForAssets(totalAssetSummary);

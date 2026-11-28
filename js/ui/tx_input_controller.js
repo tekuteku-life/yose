@@ -11,10 +11,12 @@ import {
 	createAdvanceRepaymentTransaction,
 	createPointPaymentTransactions,
 	generateUUID,
-	escapeHtml
+	escapeHtml,
+	yen
 } from '../logic.js';
 
 import { TagMemoInput } from './tag_memo_input.js';
+import { optionLabel, withUnknownOption } from './option_markup.js';
 import { linkedRepayment } from '../logic/advance_links.js';
 import { captureRenderSession, readInRenderSession } from './render_session.js';
 import { beginFormBusy, captureFormValues } from './form_busy.js';
@@ -83,17 +85,9 @@ export class TransactionInputController {
 		document.getElementById('input-point-total')?.addEventListener('input', clearTaxMeta);
 
 		// Point dynamic calculation
-		const inputPointTotal = document.getElementById('input-point-total');
-		const inputPointUsed = document.getElementById('input-point-used');
-		const updatePointDisplay = () => {
-			const total = Number(inputPointTotal?.value) || 0;
-			const used = Number(inputPointUsed?.value) || 0;
-			const self = Math.max(0, total - used);
-			const disp = document.getElementById('display-point-self-amount');
-			disp.textContent = `¥${self.toLocaleString()}`;
-		};
-		inputPointTotal?.addEventListener('input', updatePointDisplay);
-		inputPointUsed?.addEventListener('input', updatePointDisplay);
+		const updatePointDisplay = () => this.updatePointSelfAmount();
+		document.getElementById('input-point-total')?.addEventListener('input', updatePointDisplay);
+		document.getElementById('input-point-used')?.addEventListener('input', updatePointDisplay);
 
 		// Mirror category checkbox
 		const chkSync = document.getElementById('chk-sync-actual-category');
@@ -125,7 +119,7 @@ export class TransactionInputController {
 				if (!category || (match.subcategory_id && !category.subcategories?.some(child => child.id === match.subcategory_id && !child.is_archived))) return;
 				const catSelect = document.getElementById('select-category');
 				catSelect.value = match.category_id;
-				await this.updateSubcategories(match.category_id, 'select-subcategory', null, false, { isSessionValid: valid });
+				await this.updateSubcategories(match.category_id, 'select-subcategory', null, false, { isSessionValid: valid, config });
 				if (!valid() || catSelect.value !== match.category_id) return;
 				const subSelect = document.getElementById('select-subcategory');
 				subSelect.value = match.subcategory_id || '';
@@ -133,7 +127,7 @@ export class TransactionInputController {
 				if (chkSync.checked) {
 					const actCatSelect = document.getElementById('select-actual-category');
 					actCatSelect.value = match.category_id;
-					await this.updateSubcategories(match.category_id, 'select-actual-subcategory', null, false, { isSessionValid: valid });
+					await this.updateSubcategories(match.category_id, 'select-actual-subcategory', null, false, { isSessionValid: valid, config });
 					if (!valid() || actCatSelect.value !== match.category_id) return;
 					const actSubSelect = document.getElementById('select-actual-subcategory');
 					actSubSelect.value = match.subcategory_id || '';
@@ -178,7 +172,7 @@ export class TransactionInputController {
 		const used = Number(document.getElementById('input-point-used')?.value) || 0;
 		const self = Math.max(0, total - used);
 		const disp = document.getElementById('display-point-self-amount');
-		disp.textContent = `¥${self.toLocaleString()}`;
+		disp.textContent = yen(self);
 	}
 
 	async switchInputMode(mode, { isSessionValid = null } = {}) {
@@ -300,21 +294,14 @@ export class TransactionInputController {
 		const pointAccSelect = document.getElementById('select-point-account');
 		const activeAccounts = (config.accounts || []).filter(a => !a.is_archived);
 
-		const buildAccountOptions = () => activeAccounts.map(a =>
-			`<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${escapeHtml(a.type)})</option>`
-		).join('');
-
-		this.replaceOptionsKeepingSelection(accSelect, buildAccountOptions());
-		this.replaceOptionsKeepingSelection(toAccSelect, buildAccountOptions());
-
-		this.replaceOptionsKeepingSelection(pointAccSelect, [
-			'<option value="">ポイント相殺として計上（口座指定なし）</option>',
-			...activeAccounts.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${escapeHtml(a.type)})</option>`)
-		].join(''));
+		const accountOptions = activeAccounts.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} (${escapeHtml(a.type)})</option>`).join('');
+		this.replaceOptionsKeepingSelection(accSelect, accountOptions);
+		this.replaceOptionsKeepingSelection(toAccSelect, accountOptions);
+		this.replaceOptionsKeepingSelection(pointAccSelect, '<option value="">ポイント相殺として計上（口座指定なし）</option>' + accountOptions);
 
 		// Categories filtered by current input-type
 		const currentType = document.getElementById('input-type').value;
-		await this.populateCategoryDropdowns(currentType, options);
+		await this.populateCategoryDropdowns(currentType, { ...options, config });
 		if (!valid()) return;
 
 		// Tag & Memo suggestions & unsettled advances (Requirements 3.18, 3.19, 3.20)
@@ -325,12 +312,14 @@ export class TransactionInputController {
 		this.renderTagChips();
 	}
 
-	async populateCategoryDropdowns(type = 'expense', { isSessionValid = null, keepUnavailable = true } = {}) {
+	/** `config` is the settings the caller read in the same session; without it the settings are read here. */
+	async populateCategoryDropdowns(type = 'expense', { isSessionValid = null, keepUnavailable = true, config: provided = null } = {}) {
 		const operation = this.submitOperation, modeGeneration = this.modeGeneration;
-		const valid = captureRenderSession(this.coordinator, () => !this.submitBusy && operation === this.submitOperation && modeGeneration === this.modeGeneration && (!isSessionValid || isSessionValid())), options = { isSessionValid: valid, keepUnavailable };
+		const valid = captureRenderSession(this.coordinator, () => !this.submitBusy && operation === this.submitOperation && modeGeneration === this.modeGeneration && (!isSessionValid || isSessionValid()));
 		if (!valid()) return;
-		const config = await readInRenderSession(valid, () => this.db.getMasterConfig());
+		const config = provided || await readInRenderSession(valid, () => this.db.getMasterConfig());
 		if (!valid() || !config) return;
+		const options = { isSessionValid: valid, keepUnavailable, config };
 		this.pointPaymentConfig = config;
 		this.renderPointOffsetNotice();
 
@@ -342,39 +331,36 @@ export class TransactionInputController {
 			return !c.type || c.type === 'expense';
 		});
 
-		const buildCategoryOptions = () => activeCategories.map(c =>
-			`<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`
-		).join('');
+		const categoryOptions = activeCategories.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
 
 		const previousCategory = catSelect?.value;
 		const previousActual = actCatSelect?.value;
-		this.replaceOptionsKeepingSelection(catSelect, buildCategoryOptions(), keepUnavailable);
-		this.replaceOptionsKeepingSelection(actCatSelect, buildCategoryOptions(), keepUnavailable);
+		this.replaceOptionsKeepingSelection(catSelect, categoryOptions, keepUnavailable);
+		this.replaceOptionsKeepingSelection(actCatSelect, categoryOptions, keepUnavailable);
 
 		await this.updateSubcategories(catSelect.value, 'select-subcategory', null, catSelect?.value === previousCategory, options);
 		if (!valid()) return;
 		await this.updateSubcategories(actCatSelect.value, 'select-actual-subcategory', null, actCatSelect?.value === previousActual, options);
 	}
 
-	async updateSubcategories(categoryId, targetSelectId, preserveId = null, keepSelection = false, { isSessionValid = null, keepUnavailable = true } = {}) {
+	async updateSubcategories(categoryId, targetSelectId, preserveId = null, keepSelection = false, { isSessionValid = null, keepUnavailable = true, config: provided = null } = {}) {
 		const editing = targetSelectId.startsWith('edit-'), owner = editing ? this.coordinator.txEditController : this;
 		const operation = editing ? owner.operation : this.submitOperation, generation = editing ? owner.generation : null;
 		const valid = captureRenderSession(this.coordinator, () => !(editing ? owner.busy : this.submitBusy) && operation === (editing ? owner.operation : this.submitOperation) && (!editing || generation === owner.generation) && (!isSessionValid || isSessionValid()));
 		if (!valid()) return;
 		const select = /** @type {HTMLSelectElement} */ (document.getElementById(targetSelectId));
 		if (!select) return;
-		const config = await readInRenderSession(valid, () => this.db.getMasterConfig());
+		const config = provided || await readInRenderSession(valid, () => this.db.getMasterConfig());
 		if (!valid() || !config) return;
 		const parentIds = { 'select-subcategory': 'select-category', 'select-actual-subcategory': 'select-actual-category', 'edit-tx-subcategory': 'edit-tx-category', 'edit-tx-actual-subcategory': 'edit-tx-actual-category' };
 		const parent = document.getElementById(parentIds[targetSelectId]);
 		if (parent && parent.value !== categoryId) return;
 		const cat = (config?.categories || []).find(c => c.id === categoryId);
 		const emptyOption = '<option value="">（指定なし / 費目のみ）</option>';
-		const activeSubs = (cat?.subcategories || []).filter(s => !s.is_archived || s.id === preserveId);
-		if (preserveId && !activeSubs.some(s => s.id === preserveId)) activeSubs.push({ id: preserveId, name: `不明な項目 (${preserveId})`, is_archived: true });
+		const activeSubs = withUnknownOption((cat?.subcategories || []).filter(s => !s.is_archived || s.id === preserveId), preserveId);
 		const html = [
 			emptyOption,
-			...activeSubs.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}${s.is_archived ? '（アーカイブ済み）' : ''}</option>`)
+			...activeSubs.map(s => `<option value="${escapeHtml(s.id)}">${optionLabel(s)}</option>`)
 		].join('');
 		if (keepSelection && select.options.length) this.replaceOptionsKeepingSelection(select, html, keepUnavailable);
 		else {
@@ -416,7 +402,7 @@ export class TransactionInputController {
 				<div class="unsettled-info">
 					<span class="unsettled-date">${escapeHtml(tx.date)}</span>
 					<span class="unsettled-memo">${escapeHtml(tx.memo || '立替金')}</span>
-					<span class="unsettled-amount">¥${tx.amount.toLocaleString()}</span>
+					<span class="unsettled-amount">${yen(tx.amount)}</span>
 				</div>
 				<button type="button" class="btn btn-primary btn-sm btn-settle-advance" data-tx-id="${escapeHtml(tx.id)}" data-tx-amount="${tx.amount}" data-tx-memo="${escapeHtml(tx.memo || '')}">
 					回収・精算
@@ -463,8 +449,8 @@ export class TransactionInputController {
 		if (approvedMonths === null || !valid()) return;
 		await this.db.linkAdvanceRepayment(advTx, repayTx, { create: true, approvedMonths, isSessionValid: valid });
 		if (!valid()) return;
-		this.coordinator.showToast(`✅ 立替金(¥${advTx.amount.toLocaleString()})の回収を登録しました`);
-		alert(`立替金「${advTx.memo || '未回収'}」(¥${advTx.amount.toLocaleString()}) の回収・精算を完了しました`);
+		this.coordinator.showToast(`✅ 立替金(${yen(advTx.amount)})の回収を登録しました`);
+		alert(`立替金「${advTx.memo || '未回収'}」(${yen(advTx.amount)}) の回収・精算を完了しました`);
 		try { await this.coordinator.refreshAfterTransactionChange({ isSessionValid: valid }); }
 		catch (error) { if (valid()) alert(`回収は保存済みです。表示の更新に失敗しました。一覧を開き直してください: ${error.message}`); }
 	}
@@ -493,14 +479,14 @@ export class TransactionInputController {
 		const evalRes = evaluateCalculatorExpression(this.calcCurrentExpr);
 		this.calcEvaluatedResult = evalRes.result;
 
-		resEl.textContent = `¥${evalRes.result.toLocaleString()}`;
+		resEl.textContent = yen(evalRes.result);
 
 		if (this.calcTaxMeta) {
 			taxSummary.style.display = 'block';
 			const base = Number(this.calcTaxMeta.base_amount) || 0;
 			const taxAmt = Number(this.calcTaxMeta.tax_amount);
-			baseEl.textContent = `¥${base.toLocaleString()}`;
-			amtEl.textContent = `¥${taxAmt.toLocaleString()} (${Math.round((this.calcTaxMeta.tax_rate || 0) * 100)}%)`;
+			baseEl.textContent = yen(base);
+			amtEl.textContent = `${yen(taxAmt)} (${Math.round((this.calcTaxMeta.tax_rate || 0) * 100)}%)`;
 		} else {
 			taxSummary.style.display = 'none';
 		}

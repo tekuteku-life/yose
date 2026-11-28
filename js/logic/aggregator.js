@@ -5,6 +5,8 @@
 
 import { applyInvestmentValuations, investmentAtDate } from './investment.js';
 import { formatDate, getLastDayOfMonth } from './date_utils.js';
+import { historicalCategoryAmount, historicalExpense, historicalIncome } from './historical_summary.js';
+import { yen } from './format.js';
 
 /** 確認できる月末残高と確定明細から資産推移を作る。未取得の過去日を補完しない。 */
 export function buildAssetHistory(snapshot = {}, transactions = [], accounts = [], options = {}) {
@@ -43,25 +45,31 @@ export function buildAssetHistory(snapshot = {}, transactions = [], accounts = [
 	let missing = false;
 	const points = [];
 	for (const date of [...dates].sort()) {
+		// Each account is valued once per date; the checks below would otherwise scan every row up to three times.
+		const valuedAt = new Map();
+		const at = account => {
+			if (!valuedAt.has(account.id)) valuedAt.set(account.id, investmentAtDate(account, knownTransactions, date, snapshot, options));
+			return valuedAt.get(account.id);
+		};
 		const target = date.slice(0, 7);
 		const exact = date === monthEnd(target) && histories[target]?.closing_balances;
 		const ledgerKnown = Boolean(exact || !snapshot.last_closed_month || target > snapshot.last_closed_month || options.archiveMonths?.includes(target));
 		if (!ledgerKnown) {
 			missing = true;
-			if (!observationDates.includes(date) && !investments.some(account => investmentAtDate(account, knownTransactions, date, snapshot, options).acquisitionCost !== null)) continue;
+			if (!observationDates.includes(date) && !investments.some(account => at(account).acquisitionCost !== null)) continue;
 		}
 		const anchor = anchors.filter(key => monthEnd(key) <= date).at(-1);
 		const balances = exact ? { ...exact } : anchor ? { ...histories[anchor].closing_balances } : Object.fromEntries(accounts.map(account => [account.id, Number(account.initial_balance) || 0]));
 		if (!exact) for (const tx of knownTransactions) {
 			if (tx.date <= date && (!anchor || tx.target_month > anchor)) applyTxToBalances(balances, tx.type, tx.account_id, tx.to_account_id, Number(tx.amount) || 0);
 		}
-		const valued = applyInvestmentValuations(balances, accounts, knownTransactions, date, snapshot, options);
+		const valued = applyInvestmentValuations(balances, accounts, knownTransactions, date, snapshot, options, at);
 		const totals = ledgerKnown ? calculateTotalAssetSummary(valued, accounts) : { net_assets: null, liquid_assets: null, investment_assets: null, liabilities: null };
-		const costs = investments.map(account => investmentAtDate(account, knownTransactions, date, snapshot, options).acquisitionCost);
+		const costs = investments.map(account => at(account).acquisitionCost);
 		points.push({ date, net_assets: totals.net_assets, liquid_assets: totals.liquid_assets, investment_assets: totals.investment_assets, liabilities: totals.liabilities,
 			investment_acquisition_cost: costs.some(value => value === null) ? null : costs.reduce((sum, value) => sum + value, 0),
 			investment_valuation: investments.reduce((sum, account) => {
-				const value = investmentAtDate(account, knownTransactions, date, snapshot, options).valuation;
+				const value = at(account).valuation;
 				return sum === null || (value === null && !ledgerKnown) ? null : sum + (value ?? valued[account.id] ?? 0);
 			}, 0) });
 	}
@@ -297,24 +305,24 @@ export function aggregateMonthlySummaries(transactions = [], targetYear = String
 		const normalizedByCat = {};
 		if (hist?.by_category) {
 			for (const [cat, val] of Object.entries(hist.by_category)) {
-				normalizedByCat[cat] = typeof val === 'number' ? val : Number(val?.total ?? val?.confirmed ?? 0);
+				normalizedByCat[cat] = historicalCategoryAmount(val);
 			}
 		}
 		const normalizedByActCat = {};
 		if (hist?.by_actual_category) {
 			for (const [cat, val] of Object.entries(hist.by_actual_category)) {
-				normalizedByActCat[cat] = typeof val === 'number' ? val : Number(val?.total ?? val?.confirmed ?? 0);
+				normalizedByActCat[cat] = historicalCategoryAmount(val);
 			}
 		}
 
 		months[monthKey] = {
 			month: monthKey,
-			income_confirmed: hist ? (hist.income_total ?? hist.income_confirmed ?? hist.total_income ?? 0) : 0,
+			income_confirmed: historicalIncome(hist),
 			income_planned: 0,
-			income_total: hist ? (hist.income_total ?? hist.income_confirmed ?? hist.total_income ?? 0) : 0,
-			expense_confirmed: hist ? (hist.expense_total ?? hist.expense_confirmed ?? hist.total_expense ?? 0) : 0,
+			income_total: historicalIncome(hist),
+			expense_confirmed: historicalExpense(hist),
 			expense_planned: 0,
-			expense_total: hist ? (hist.expense_total ?? hist.expense_confirmed ?? hist.total_expense ?? 0) : 0,
+			expense_total: historicalExpense(hist),
 			net: 0,
 			by_category: normalizedByCat,
 			by_actual_category: normalizedByActCat
@@ -387,20 +395,20 @@ export function aggregateYearlySummaries(transactions = [], historicalSummaries 
 				by_actual_category: {}
 			};
 		}
-		const inc = hist.income_total ?? hist.income_confirmed ?? hist.total_income ?? 0;
-		const exp = hist.expense_total ?? hist.expense_confirmed ?? hist.total_expense ?? 0;
+		const inc = historicalIncome(hist);
+		const exp = historicalExpense(hist);
 		years[yKey].income += inc;
 		years[yKey].expense += exp;
 
 		if (hist.by_category) {
 			for (const [cat, val] of Object.entries(hist.by_category)) {
-				const catAmt = typeof val === 'number' ? val : (val.total || val.confirmed || 0);
+				const catAmt = historicalCategoryAmount(val);
 				years[yKey].by_category[cat] = (years[yKey].by_category[cat] || 0) + catAmt;
 			}
 		}
 		if (hist.by_actual_category) {
 			for (const [cat, val] of Object.entries(hist.by_actual_category)) {
-				const catAmt = typeof val === 'number' ? val : (val.total || val.confirmed || 0);
+				const catAmt = historicalCategoryAmount(val);
 				years[yKey].by_actual_category[cat] = (years[yKey].by_actual_category[cat] || 0) + catAmt;
 			}
 		}
@@ -709,7 +717,7 @@ export function formatDoughnutTooltipLabel(label = '', value = 0, datasetValues 
 	const total = (datasetValues || []).reduce((sum, v) => sum + Math.max(0, Number(v) || 0), 0);
 	const pct = total > 0 ? Math.round((numVal / total) * 1000) / 10 : 0;
 	const prefix = label ? `${label}: ` : '';
-	return `${prefix}¥${numVal.toLocaleString()} (${pct}%)`;
+	return `${prefix}${yen(numVal)} (${pct}%)`;
 }
 
 /**

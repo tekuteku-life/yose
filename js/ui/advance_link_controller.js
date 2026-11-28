@@ -1,4 +1,4 @@
-import { escapeHtml } from '../logic.js';
+import { escapeHtml, yen } from '../logic.js';
 import { canonicalJsonStringify } from '../crypto.js';
 import { advanceLinkCandidates, buildAdvanceLink, isAdvanceSource, linkedRepayment } from '../logic/advance_links.js';
 import { captureRenderSession } from './render_session.js';
@@ -20,7 +20,7 @@ export class AdvanceLinkController {
 	describe(tx) {
 		const accountId = tx.type === 'income' ? tx.account_id : isAdvanceSource(tx) ? tx.account_id : tx.to_account_id;
 		const account = this.config.accounts.find(item => item.id === accountId)?.name || accountId;
-		return `${tx.date} / ${tx.memo || tx.id} / ¥${tx.amount.toLocaleString()} / ${account}${tx.type === 'income' ? '（収入から回収振替へ変更する）' : ''}`;
+		return `${tx.date} / ${tx.memo || tx.id} / ${yen(tx.amount)} / ${account}${tx.type === 'income' ? '（収入から回収振替へ変更する）' : ''}`;
 	}
 	async open(record) {
 		if (this.busy) return;

@@ -6,12 +6,13 @@ import { holdNativeKeyRegeneration67, finishNativeKeyRegeneration67 } from '../h
 const fixture = useBrowser();
 const raw = d => d.evaluate('(async()=>({business:await window.__yose_app.db.captureImportState(),security:await window.__yose_app.db.getAllRaw("security_keys"),settings:await window.__yose_app.db.getAllRaw("settings")}))()');
 
-for (const phase of ['gas', 'theme', 'panes']) uiCase67(fixture, `keeps the newer initialized manager, theme, panes and draft after an old ${phase} read returns`, async d => {
+// Theme and panes share one display-settings read (initDisplayState), so one phase holds both.
+for (const phase of ['gas', 'display']) uiCase67(fixture, `keeps the newer initialized manager, theme, panes and draft after an old ${phase} read returns`, async d => {
 	await settings67(d);
 	await d.evaluate('window.__yose_app.db.mutateMasterConfig(c=>({...c,theme:"system",collapsed_panes:{...c.collapsed_panes,"card-theme-setting":false}}))');
 	if (phase === 'gas') await gateMethod(d, 'window.__yose_app.db', 'getSetting', { afterRead: true });
 	else await d.evaluate(`(()=>{
-		const app=window.__yose_app,name=${JSON.stringify(phase === 'theme' ? 'initTheme' : 'applyCollapsedPanesState')},entry=app[name],read=app.db.getMasterConfig;let armed=false,once=true;
+		const app=window.__yose_app,name="initDisplayState",entry=app[name],read=app.db.getMasterConfig;let armed=false,once=true;
 		app[name]=function(...args){armed=true;try{return entry.apply(this,args);}finally{armed=false;}};
 		app.db.getMasterConfig=async function(...args){const hold=armed&&once;if(hold)once=false;const result=await read.apply(this,args);if(hold){const gate={release:null};window.__workflowGates.push(gate);await new Promise(resolve=>gate.release=resolve);}return result;};
 		window.__restores67.push(()=>{app[name]=entry;app.db.getMasterConfig=read;});
