@@ -13,8 +13,15 @@ import {
 	parseHolidayTextOrCsv,
 	groupHolidaysByYear,
 	syncInsuranceRecurringRule,
-	escapeHtml
+	escapeHtml,
+	yen
 } from '../logic.js';
+
+/** A row button names an item from the rendered list; it may have been removed on another device since. */
+function found(item, label) {
+	if (!item) throw new Error(`${label}が変更されました。一覧を更新してください。`);
+	return item;
+}
 
 export class MasterController {
 	constructor(coordinator) {
@@ -260,7 +267,7 @@ export class MasterController {
 						${a.is_archived ? '<span class="badge badge-warning" style="margin-left: 6px;">アーカイブ</span>' : ''}
 					</div>
 					<div style="font-size: 0.8rem; color: var(--text-muted);">
-						種別: ${escapeHtml(a.type)} | 初期残高: ¥${Number(a.initial_balance || 0).toLocaleString()}
+						種別: ${escapeHtml(a.type)} | 初期残高: ${yen(Number(a.initial_balance || 0))}
 					</div>
 					${(() => {
 						if (a.type !== 'credit_card') return '';
@@ -285,16 +292,10 @@ export class MasterController {
 			btn.addEventListener('click', () => this.openFromControl('account', { id: btn.dataset.id }));
 		});
 
-		accList.querySelectorAll('.btn-archive-account').forEach(btn => {
-			btn.addEventListener('click', () => this.runMasterOperation(btn, btn, async valid => {
-				await this.mutateMasterConfigAndSync(current => {
-					const acc = current.accounts.find(a => a.id === btn.dataset.id);
-					if (!acc) throw new Error('口座が変更されました。一覧を更新してください。');
-					acc.is_archived = !acc.is_archived;
-					if (acc.type === 'insurance') syncInsuranceRecurringRule(current, acc);
-					return current;
-				}, valid);
-			}, null));
+		this.bindRowMutation(accList, '.btn-archive-account', (current, data) => {
+			const acc = found(current.accounts.find(a => a.id === data.id), '口座');
+			acc.is_archived = !acc.is_archived;
+			if (acc.type === 'insurance') syncInsuranceRecurringRule(current, acc);
 		});
 
 		// 2. Categories & Subcategories
@@ -332,15 +333,9 @@ export class MasterController {
 			btn.addEventListener('click', () => this.openFromControl('category', { id: btn.dataset.id }));
 		});
 
-		catList.querySelectorAll('.btn-archive-cat').forEach(btn => {
-			btn.addEventListener('click', () => this.runMasterOperation(btn, btn, async valid => {
-				await this.mutateMasterConfigAndSync(current => {
-					const cat = current.categories.find(c => c.id === btn.dataset.id);
-					if (!cat) throw new Error('費目が変更されました。一覧を更新してください。');
-					cat.is_archived = !cat.is_archived;
-					return current;
-				}, valid);
-			}, null));
+		this.bindRowMutation(catList, '.btn-archive-cat', (current, data) => {
+			const cat = found(current.categories.find(c => c.id === data.id), '費目');
+			cat.is_archived = !cat.is_archived;
 		});
 
 		catList.querySelectorAll('.btn-add-subcat').forEach(btn => {
@@ -351,15 +346,9 @@ export class MasterController {
 			btn.addEventListener('click', () => this.openFromControl('subcategory', { id: btn.dataset.subId }, { id: btn.dataset.catId }));
 		});
 
-		catList.querySelectorAll('.btn-archive-subcat').forEach(btn => {
-			btn.addEventListener('click', () => this.runMasterOperation(btn, btn, async valid => {
-				await this.mutateMasterConfigAndSync(current => {
-					const sub = current.categories.find(c => c.id === btn.dataset.catId)?.subcategories?.find(s => s.id === btn.dataset.subId);
-					if (!sub) throw new Error('中項目が変更されました。一覧を更新してください。');
-					sub.is_archived = !sub.is_archived;
-					return current;
-				}, valid);
-			}, null));
+		this.bindRowMutation(catList, '.btn-archive-subcat', (current, data) => {
+			const sub = found(current.categories.find(c => c.id === data.catId)?.subcategories?.find(s => s.id === data.subId), '中項目');
+			sub.is_archived = !sub.is_archived;
 		});
 
 		// 3. Recurring Rules
@@ -375,7 +364,7 @@ export class MasterController {
 						</span>
 					</div>
 					<div style="font-size: 0.8rem; color: var(--text-muted);">
-						毎月${escapeHtml(r.day_of_month)}日 | ¥${Number(r.amount || 0).toLocaleString()} | ${escapeHtml(r.type)} | 口座: ${escapeHtml(r.account_id)}
+						毎月${escapeHtml(r.day_of_month)}日 | ${yen(Number(r.amount || 0))} | ${escapeHtml(r.type)} | 口座: ${escapeHtml(r.account_id)}
 					</div>
 				</div>
 				<div style="display: flex; gap: 6px;">
@@ -392,27 +381,14 @@ export class MasterController {
 			btn.addEventListener('click', () => this.openFromControl('recurring', { id: btn.dataset.id }));
 		});
 
-		recList.querySelectorAll('.btn-toggle-recurring').forEach(btn => {
-			btn.addEventListener('click', () => this.runMasterOperation(btn, btn, async valid => {
-				await this.mutateMasterConfigAndSync(current => {
-					const rule = current.recurring_rules.find(r => r.id === btn.dataset.id);
-					if (!rule) throw new Error('ルールが変更されました。一覧を更新してください。');
-					rule.is_active = !rule.is_active;
-					return current;
-				}, valid);
-			}, null));
+		this.bindRowMutation(recList, '.btn-toggle-recurring', (current, data) => {
+			const rule = found(current.recurring_rules.find(r => r.id === data.id), 'ルール');
+			rule.is_active = !rule.is_active;
 		});
 
-		recList.querySelectorAll('.btn-delete-recurring').forEach(btn => {
-			btn.addEventListener('click', () => this.runMasterOperation(btn, btn, async valid => {
-				if (confirm('この定期予定ルールを削除しますか？')) {
-					await this.mutateMasterConfigAndSync(current => {
-						current.recurring_rules = current.recurring_rules.filter(r => r.id !== btn.dataset.id);
-						return current;
-					}, valid);
-				}
-			}, null));
-		});
+		this.bindRowMutation(recList, '.btn-delete-recurring', (current, data) => {
+			current.recurring_rules = current.recurring_rules.filter(r => r.id !== data.id);
+		}, 'この定期予定ルールを削除しますか？');
 
 		// 4. Holidays
 		const holList = document.getElementById('master-holidays-list');
@@ -443,16 +419,24 @@ export class MasterController {
 				`;
 			}).join('');
 
-			holList.querySelectorAll('.btn-del-holiday').forEach(btn => {
-				btn.addEventListener('click', () => this.runMasterOperation(btn, btn, async valid => {
-					const dt = btn.dataset.date;
-					await this.mutateMasterConfigAndSync(current => {
-						current.holidays = current.holidays.filter(h => h !== dt);
-						return current;
-					}, valid);
-				}, null));
+			this.bindRowMutation(holList, '.btn-del-holiday', (current, data) => {
+				current.holidays = current.holidays.filter(h => h !== data.date);
 			});
 		}
+	}
+
+	/**
+	 * Binds a list row button that changes the latest settings. `mutate(current, button.dataset)` edits `current` in
+	 * place; the operation lock, session check, save and sync request stay in runMasterOperation and mutateMasterConfigAndSync.
+	 * With `confirmMessage`, nothing changes unless the user confirms.
+	 */
+	bindRowMutation(root, selector, mutate, confirmMessage = null) {
+		root.querySelectorAll(selector).forEach(btn => {
+			btn.addEventListener('click', () => this.runMasterOperation(btn, btn, async valid => {
+				if (confirmMessage && !confirm(confirmMessage)) return;
+				await this.mutateMasterConfigAndSync(current => { mutate(current, btn.dataset); return current; }, valid);
+			}, null));
+		});
 	}
 
 	/**

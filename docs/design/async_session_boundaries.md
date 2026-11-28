@@ -24,7 +24,7 @@ Insightsの投資保存、BudgetSettingsの年間予算保存、Furusatoの通�
 
 Furusato.confirmLedgerはdigest開始前に認証とedit世代を捕捉し、旧digestの成功では確認tokenを採用せず、旧失敗では確認解除やエラー表示を行わない。
 
-Summary.applyDrilldownFilterは入口で認証を捕捉し、必要なcashflow描画、明細再描画2回、pane展開の各await後に検査する。子の描画とsetPaneCollapsedには同じ親を渡す。再認証後の検索文字・状態・口座・費目・タグ・一覧・paneを旧操作が上書きしない。
+Summary.applyDrilldownFilterは入口で認証を捕捉し、必要なcashflow描画、明細再描画（1回）、pane展開の各await後に検査する。子の描画とsetPaneCollapsedには同じ親を渡す。口座・費目・タグの選択値は、明細一覧が依頼元の認証の有効判定と一緒に保持し、その判定が有効な間だけ反映する。ロック時と依頼した描画の失敗時は破棄する（I-4.12）。再認証後の検索文字・状態・口座・費目・タグ・一覧・paneを旧操作が上書きしない。
 
 ## 先行試験
 

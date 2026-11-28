@@ -161,58 +161,33 @@ export class YoseDB extends ReplacementStore {
 	}
 
 	// --- Backup Export / Import (Requirement 3.15 & 3.26) ---
+	/** The key order of an export is part of the downloaded file: schema_version, export_type, exported_at, then the data. */
+	exportEnvelope(exportType, data) {
+		return { schema_version: 2, export_type: exportType, exported_at: new Date().toISOString(), ...data };
+	}
+
 	async exportFullData() {
 		const config = await this.getMasterConfig();
 		const snapshot = await this.getSnapshot();
 		const transactions = await this.getTransactions({ includeDeleted: true });
-		return {
-			schema_version: 2,
-			export_type: 'full_backup',
-			exported_at: new Date().toISOString(),
-			master_config: config,
-			summary_snapshot: snapshot,
-			transactions
-		};
+		return this.exportEnvelope('full_backup', { master_config: config, summary_snapshot: snapshot, transactions });
 	}
 
 	async exportTransactionsData() {
-		const transactions = await this.getTransactions({ includeDeleted: true });
-		return {
-			schema_version: 2,
-			export_type: 'transactions',
-			exported_at: new Date().toISOString(),
-			transactions
-		};
+		return this.exportEnvelope('transactions', { transactions: await this.getTransactions({ includeDeleted: true }) });
 	}
 
 	async exportMasterConfigData() {
-		const config = await this.getMasterConfig();
-		return {
-			schema_version: 2,
-			export_type: 'master_config',
-			exported_at: new Date().toISOString(),
-			master_config: config
-		};
+		return this.exportEnvelope('master_config', { master_config: await this.getMasterConfig() });
 	}
 
 	async exportAnnualBudgetsData() {
 		const config = await this.getMasterConfig();
-		return {
-			schema_version: 2,
-			export_type: 'annual_budgets',
-			exported_at: new Date().toISOString(),
-			annual_budgets: config?.annual_budgets || {}
-		};
+		return this.exportEnvelope('annual_budgets', { annual_budgets: config?.annual_budgets || {} });
 	}
 
 	async exportSummarySnapshotData() {
-		const snapshot = await this.getSnapshot();
-		return {
-			schema_version: 2,
-			export_type: 'summary_snapshot',
-			exported_at: new Date().toISOString(),
-			summary_snapshot: snapshot
-		};
+		return this.exportEnvelope('summary_snapshot', { summary_snapshot: await this.getSnapshot() });
 	}
 
 	async importFullData(data, { isSessionValid = null } = {}) {

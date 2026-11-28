@@ -3,7 +3,7 @@
  * Manages Summary dashboard, KPI cards, multi-granularity analytics, quick month picker, and recurring generation.
  */
 
-import { calculateBalancesAndSummaries, calculateTotalAssetSummary, formatDate } from '../logic.js';
+import { aggregateMonthlySummaries, aggregateYearlySummaries, calculateBalancesAndSummaries, calculateTotalAssetSummary, formatDate, yen } from '../logic.js';
 import { applyInvestmentValuations } from '../logic/investment.js';
 import { buildCategoryTrend } from '../logic/category_trend.js';
 import { captureRenderSession, readInRenderSession } from './render_session.js';
@@ -21,6 +21,7 @@ export class SummaryController {
 		this.categoryType = 'expense';
 		this.incomeBreakdown = [];
 		this.lastTransactions = null;
+		this.periodCache = null;
 		this.assetPeriod = 'month';
 		this.renderVersion = 0;
 		this.closingMonths = false; this.closingAuthGeneration = null;
@@ -143,10 +144,10 @@ export class SummaryController {
 			const statExt = document.getElementById('stat-external-assets');
 			const statLiab = document.getElementById('stat-liabilities');
 
-			statTotal.textContent = `¥${totalAssetSummary.total_net_assets.toLocaleString()}`;
-			statLiquid.textContent = `¥${totalAssetSummary.total_liquid_assets.toLocaleString()}`;
-			statExt.textContent = `¥${totalAssetSummary.total_investment_assets.toLocaleString()}`;
-			statLiab.textContent = `¥${totalAssetSummary.total_liabilities.toLocaleString()}`;
+			statTotal.textContent = yen(totalAssetSummary.total_net_assets);
+			statLiquid.textContent = yen(totalAssetSummary.total_liquid_assets);
+			statExt.textContent = yen(totalAssetSummary.total_investment_assets);
+			statLiab.textContent = yen(totalAssetSummary.total_liabilities);
 		}
 
 		// Cards visibility
@@ -201,11 +202,14 @@ export class SummaryController {
 			const title = document.getElementById('category-trend-title');
 			title.textContent = `${granularity === 'daily' ? this.coordinator.currentMonth + ' 取引日別' : granularity === 'monthly' ? this.coordinator.selectedYear + '年 月別' : '年別'} 費目ごとの${typeName}推移（${this.coordinator.useActualCategoryAxis ? '実態分類' : '計上分類'}）`;
 			document.getElementById('category-trend-chart').setAttribute('aria-label', `費目ごとの${typeName}推移`);
-			const options = { type, granularity, month: this.coordinator.currentMonth, year: this.coordinator.selectedYear, actualAxis: this.coordinator.useActualCategoryAxis, includePlanned: this.coordinator.showPlanned, historyOptions: assetState.historyOptions };
-			const trend = buildCategoryTrend(transactions, snapshot, config, options);
+			// The monthly and yearly tables and the expense trend share one aggregate of the same rows.
+			const history = snapshot?.monthly_summaries || {};
+			const aggregated = granularity === 'monthly' ? aggregateMonthlySummaries(transactions, this.coordinator.selectedYear, history) : granularity === 'yearly' ? aggregateYearlySummaries(transactions, history) : null;
+			const options = { type, granularity, month: this.coordinator.currentMonth, year: this.coordinator.selectedYear, actualAxis: this.coordinator.useActualCategoryAxis, includePlanned: this.coordinator.showPlanned, historyOptions: assetState.historyOptions, aggregated };
+			const { yearSeries, ...trend } = buildCategoryTrend(transactions, snapshot, config, options);
 			this.chartController.renderCategoryTrend({ ...trend, type });
-			const breakdownTrend = type === 'income' && granularity === 'yearly' ? buildCategoryTrend(transactions, snapshot, config, { ...options, granularity: 'monthly' }) : trend;
-			this.incomeBreakdown = breakdownTrend.series.map(row => ({ id: row.id, name: row.name, amount: row.values.reduce((sum, value, index) => sum + (granularity !== 'monthly' || breakdownTrend.labels[index] === this.coordinator.currentMonth ? value : 0), 0) }));
+			// Income by year breaks down the selected year from the same monthly buckets.
+			this.incomeBreakdown = (yearSeries || trend.series).map(row => ({ id: row.id, name: row.name, amount: row.values.reduce((sum, value, index) => sum + (granularity !== 'monthly' || trend.labels[index] === this.coordinator.currentMonth ? value : 0), 0) }));
 
 
 			if (granularity === 'daily') {
@@ -215,11 +219,11 @@ export class SummaryController {
 			} else if (granularity === 'monthly') {
 				chartTitle.textContent = `${this.coordinator.selectedYear}年 月別収支推移 (当月: ${this.coordinator.currentMonth})`;
 				tableTitle.textContent = `${this.coordinator.selectedYear}年 月別集計表`;
-				this.renderMonthlyAnalytics(transactions, snapshot, summary, config, renderId);
+				this.renderMonthlyAnalytics(transactions, snapshot, summary, config, renderId, aggregated);
 			} else {
 				chartTitle.textContent = `${this.coordinator.selectedYear}年 年別収支推移・貯蓄率推移`;
 				tableTitle.textContent = '年次推移集計表';
-				this.renderYearlyAnalytics(transactions, snapshot, config, renderId);
+				this.renderYearlyAnalytics(transactions, snapshot, config, renderId, aggregated);
 			}
 		} else {
 			// Assets Target
@@ -262,25 +266,12 @@ export class SummaryController {
 		}
 
 		this.coordinator.txListController.currentPage = 1;
-		const statusSelect = document.getElementById('select-status-filter');
-		const accSelect = document.getElementById('select-account-filter');
-		const catSelect = document.getElementById('select-category-filter');
-		const tagSelect = document.getElementById('select-tag-filter');
-		const searchInput = document.getElementById('input-tx-search');
-
 		document.getElementById('select-type-filter').value = type;
 		this.coordinator.txListController.calendarMonthFilter = type === 'income' && this.coordinator.analyticsGranularity === 'daily' ? this.coordinator.currentMonth : null;
-		statusSelect.value = 'all';
-		searchInput.value = '';
+		document.getElementById('select-status-filter').value = 'all';
+		document.getElementById('input-tx-search').value = '';
 
-		await this.coordinator.txListController.renderMonthTransactions({ isSessionValid: valid });
-		if (!valid()) return;
-
-		accSelect.value = accountId;
-		catSelect.value = categoryId;
-		tagSelect.value = tag;
-
-		await this.coordinator.txListController.renderMonthTransactions({ isSessionValid: valid });
+		await this.coordinator.txListController.renderMonthTransactions({ isSessionValid: valid, filters: { accountId, categoryId, tag } });
 		if (!valid()) return;
 
 		const txCard = document.getElementById('card-month-tx-list');
@@ -307,12 +298,12 @@ export class SummaryController {
 		return cashflowView.renderDailyAnalytics(this, transactions, summary, config, renderId);
 	}
 
-	renderMonthlyAnalytics(transactions, snapshot, summary, config, renderId) {
-		return cashflowView.renderMonthlyAnalytics(this, transactions, snapshot, summary, config, renderId);
+	renderMonthlyAnalytics(transactions, snapshot, summary, config, renderId, aggregated) {
+		return cashflowView.renderMonthlyAnalytics(this, transactions, snapshot, summary, config, renderId, aggregated);
 	}
 
-	renderYearlyAnalytics(transactions, snapshot, config, renderId) {
-		return cashflowView.renderYearlyAnalytics(this, transactions, snapshot, config, renderId);
+	renderYearlyAnalytics(transactions, snapshot, config, renderId, aggregated) {
+		return cashflowView.renderYearlyAnalytics(this, transactions, snapshot, config, renderId, aggregated);
 	}
 
 	renderBudgetAnalytics(transactions, snapshot, config) {

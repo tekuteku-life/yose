@@ -1,4 +1,4 @@
-import { formatDoughnutTooltipLabel, escapeHtml } from '../logic.js';
+import { formatDoughnutTooltipLabel, escapeHtml, yen } from '../logic.js';
 import { markerRadii } from '../logic/chart_geometry.js';
 import { ChartViewport } from './chart_viewport.js';
 import { registerFocusedInteraction, focusedBoundary } from './chart_interaction.js';
@@ -64,13 +64,13 @@ export class ChartController {
 				plugins: [focusedBoundary],
 				options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: registerFocusedInteraction(window.Chart), intersect: true }, ...options, scales: structuredClone(options.scales || { y: {} }),
 					plugins: { legend: { position: 'bottom', onClick: (_event, item) => toggle(item.datasetIndex) },
-						tooltip: { callbacks: { label: context => `${context.dataset.label}: ¥${context.parsed.y.toLocaleString('ja-JP')}` } } } }
+						tooltip: { callbacks: { label: context => `${context.dataset.label}: ${yen(context.parsed.y)}` } } } }
 			});
 			this.viewports.set(slot, new ChartViewport(this[slot], canvas, reset, () => !this.coordinator.isKeyLocked));
 		} else {
 			canvas.style.display = 'none'; fallback.style.display = 'block'; if (container) container.style.display = 'none'; reset.disabled = true;
 			const visible = datasets.filter(row => !row.hidden);
-			fallback.innerHTML = datasets.length ? `<table class="summary-table"><caption>${escapeHtml(title)}</caption><thead><tr><th>期間</th>${visible.map(row => `<th>${escapeHtml(row.label)}</th>`).join('')}</tr></thead><tbody>${source.labels.map((label, index) => `<tr><th>${escapeHtml(label)}</th>${visible.map(row => `<td>${row.data[index] == null ? '未算出' : '¥' + escapeHtml(row.data[index].toLocaleString())}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '対象の費目データはありません。';
+			fallback.innerHTML = datasets.length ? `<table class="summary-table"><caption>${escapeHtml(title)}</caption><thead><tr><th>期間</th>${visible.map(row => `<th>${escapeHtml(row.label)}</th>`).join('')}</tr></thead><tbody>${source.labels.map((label, index) => `<tr><th>${escapeHtml(label)}</th>${visible.map(row => `<td>${row.data[index] == null ? '未算出' : escapeHtml(yen(row.data[index]))}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '対象の費目データはありません。';
 		}
 	}
 
@@ -180,7 +180,7 @@ export class ChartController {
 		} else {
 			canvas.style.display = 'none';
 			fallback.style.display = 'block';
-			fallback.innerHTML = `<div>総資産: ¥${totalAssetSummary.total_assets.toLocaleString()} (純資産: ¥${totalAssetSummary.total_net_assets.toLocaleString()})</div>`;
+			fallback.innerHTML = `<div>総資産: ${yen(totalAssetSummary.total_assets)} (純資産: ${yen(totalAssetSummary.total_net_assets)})</div>`;
 		}
 	}
 

@@ -4,6 +4,8 @@
  * annual/category progress evaluation, and 12-month trajectory generation.
  */
 
+import { historicalCategoryAmount, historicalExpense, historicalIncome } from './historical_summary.js';
+
 /** Resolve current annual goals without persisting derived amounts. */
 export function resolveAnnualTargets(config = {}, income = 0) {
 	const basis = config.goal_basis ?? 'independent';
@@ -82,7 +84,7 @@ export function calculateAnnualBudgetDefaults({
 	if (previousYearSummary?.by_category && typeof previousYearSummary.by_category === 'object') {
 		for (const [catId, val] of Object.entries(previousYearSummary.by_category)) {
 			if (FORBIDDEN_KEYS.includes(catId)) continue;
-			const amt = typeof val === 'object' ? Number(val?.total || 0) : Number(val || 0);
+			const amt = historicalCategoryAmount(val);
 			if (amt > 0 && !catActuals[catId]) {
 				catActuals[catId] = amt;
 			}
@@ -192,9 +194,9 @@ export function calculateAnnualBudgetProgress({
 		? Math.max(0, Number(savingsTargetRate) || 0)
 		: Math.max(0, Number(budgetConfig?.savings_target_rate ?? budgetConfig?.target_savings_rate) || 0);
 
-	const invalidGoals = budgetConfig && !resolveAnnualTargets(budgetConfig, incomeActual ?? yearlySummary?.income ?? 0).valid;
+	const targets = budgetConfig && resolveAnnualTargets(budgetConfig, incomeActual ?? yearlySummary?.income ?? 0);
+	const invalidGoals = budgetConfig && !targets.valid;
 	if (budgetConfig?.goal_basis && budgetConfig.goal_basis !== 'independent') {
-		const targets = resolveAnnualTargets(budgetConfig, incomeActual ?? yearlySummary?.income ?? 0);
 		finalExpenseBudget = targets.expense_budget; finalSavingsTargetAmount = targets.savings_target_amount; finalSavingsTargetRate = targets.savings_target_rate;
 	}
 
@@ -254,7 +256,7 @@ export function calculateAnnualBudgetProgress({
 			totalCategoryBudget += catBudget;
 
 			const catActVal = rawCatActuals[catId];
-			const catActual = Number(catActVal?.total ?? catActVal ?? 0) || 0;
+			const catActual = historicalCategoryAmount(catActVal);
 			const catRemaining = catBudget - catActual;
 			const catConsumptionRate = catBudget > 0
 				? Math.round((catActual / catBudget) * 1000) / 10
@@ -317,8 +319,8 @@ export function generateAnnualTrajectory({
 		const periodKey = `${year}-${mStr}`;
 		const hist = monthlySummaries[periodKey] || {};
 
-		const mExp = Number(hist.expense_total || hist.expense_confirmed || hist.expense || 0);
-		const mInc = Number(hist.income_total || hist.income_confirmed || hist.income || 0);
+		const mExp = historicalExpense(hist);
+		const mInc = historicalIncome(hist);
 		const mNet = Number(hist.net !== undefined ? hist.net : (mInc - mExp));
 
 		cumExpense += mExp;

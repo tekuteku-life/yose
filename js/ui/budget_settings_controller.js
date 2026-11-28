@@ -1,4 +1,4 @@
-import { aggregateMonthlySummaries, calculateAnnualBudgetDefaults, resolveAnnualTargets, escapeHtml } from '../logic.js';
+import { aggregateMonthlySummaries, calculateAnnualBudgetDefaults, resolveAnnualTargets, escapeHtml, yen } from '../logic.js';
 import { captureRenderSession } from './render_session.js';
 
 const FIELDS = { expense_budget: 'setting-expense-budget', savings_target_amount: 'setting-savings-target-amount', savings_target_rate: 'setting-savings-target-rate' };
@@ -72,7 +72,7 @@ export class BudgetSettingsController {
 		const categories = (draft.state.master_config.categories || []).filter(cat => !cat.is_archived && cat.type === 'expense');
 		document.getElementById('budget-categories-list-container').innerHTML = categories.map(cat => {
 			const amount = draft.values.category_budgets[cat.id] ?? '';
-			return `<div class="budget-cat-item" data-cat-id="${escapeHtml(cat.id)}" data-cat-name="${escapeHtml(cat.name)}"><div style="flex:2;min-width:140px"><strong>${escapeHtml(cat.icon || '🏷️')} ${escapeHtml(cat.name)}</strong><div style="font-size:0.75rem">前年実績(${Number(year) - 1}年): ¥${(amounts.get(cat.id) || 0).toLocaleString()}</div></div><div style="flex:2;display:flex;gap:6px;align-items:center"><input type="number" class="form-control form-control-sm input-cat-budget" data-cat-id="${escapeHtml(cat.id)}" value="${escapeHtml(String(amount))}" min="0" step="1"><span class="cat-monthly-hint"></span></div></div>`;
+			return `<div class="budget-cat-item" data-cat-id="${escapeHtml(cat.id)}" data-cat-name="${escapeHtml(cat.name)}"><div style="flex:2;min-width:140px"><strong>${escapeHtml(cat.icon || '🏷️')} ${escapeHtml(cat.name)}</strong><div style="font-size:0.75rem">前年実績(${Number(year) - 1}年): ${yen(amounts.get(cat.id) || 0)}</div></div><div style="flex:2;display:flex;gap:6px;align-items:center"><input type="number" class="form-control form-control-sm input-cat-budget" data-cat-id="${escapeHtml(cat.id)}" value="${escapeHtml(String(amount))}" min="0" step="1"><span class="cat-monthly-hint"></span></div></div>`;
 		}).join('') || '<div>費目が登録されていません</div>';
 		this.filterCategories();
 	}
@@ -96,16 +96,16 @@ export class BudgetSettingsController {
 			const unset = basis === 'independent' && !draft.dirty && value === 0 && !present;
 			input.value = unset ? '' : value;
 		}
-		document.getElementById('budget-basis-income').textContent = `${this.year}年の基準収入: ¥${draft.income.toLocaleString()}（確定＋金額入力済み予定・取得済み合計）`;
+		document.getElementById('budget-basis-income').textContent = `${this.year}年の基準収入: ${yen(draft.income)}（確定＋金額入力済み予定・取得済み合計）`;
 		document.getElementById('budget-goal-notice').textContent = !resolved.valid ? '目標の数値・範囲を確認してください。' : resolved.expense_budget < 0 ? '目標貯蓄額が収入を超えています。支出予算は不足額です。' : resolved.savings_target_amount < 0 ? '支出予算が収入を超えています。目標貯蓄額は赤字額です。' : resolved.savings_target_rate === null ? '収入が0円のため貯蓄率は未算出です。' : '';
-		document.getElementById('budget-monthly-preview').textContent = resolved.valid ? `月平均目安: 支出予算 ¥${Math.round(resolved.expense_budget / 12).toLocaleString()} / 目標貯蓄 ¥${Math.round(resolved.savings_target_amount / 12).toLocaleString()}` : '月平均目安: 未算出';
+		document.getElementById('budget-monthly-preview').textContent = resolved.valid ? `月平均目安: 支出予算 ${yen(Math.round(resolved.expense_budget / 12))} / 目標貯蓄 ${yen(Math.round(resolved.savings_target_amount / 12))}` : '月平均目安: 未算出';
 		let total = 0;
 		document.querySelectorAll('.input-cat-budget').forEach(input => {
 			const amount = Number(input.value) || 0; total += amount;
-			input.parentElement.querySelector('.cat-monthly-hint').textContent = amount > 0 ? `¥${Math.round(amount / 12).toLocaleString()}/月` : '-';
+			input.parentElement.querySelector('.cat-monthly-hint').textContent = amount > 0 ? `${yen(Math.round(amount / 12))}/月` : '-';
 		});
 		const diff = resolved.expense_budget - total;
-		document.getElementById('budget-category-discrepancy').textContent = `内訳合計: ¥${total.toLocaleString()}${resolved.valid && resolved.expense_budget > 0 ? diff === 0 ? ' (全体予算と完全一致 ✅)' : diff > 0 ? ` (全体予算まで残り ¥${diff.toLocaleString()})` : ` (全体予算を超過 +¥${Math.abs(diff).toLocaleString()})` : ''}`;
+		document.getElementById('budget-category-discrepancy').textContent = `内訳合計: ${yen(total)}${resolved.valid && resolved.expense_budget > 0 ? diff === 0 ? ' (全体予算と完全一致 ✅)' : diff > 0 ? ` (全体予算まで残り ${yen(diff)})` : ` (全体予算を超過 +${yen(Math.abs(diff))})` : ''}`;
 	}
 
 	autoCalculate() {

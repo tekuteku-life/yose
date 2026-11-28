@@ -1,9 +1,8 @@
-import { escapeHtml } from '../logic.js';
+import { escapeHtml, yenOrUnknown } from '../logic.js';
 import { captureRenderSession } from './render_session.js';
 import { buildFurusatoSummary, buildFurusatoLedgerSummary } from '../logic/data_insights.js';
 import { FURUSATO_FIELDS, getFurusatoSetting, getFurusatoInputMode, getFurusatoLedgerFingerprint, calculateFurusatoFromLedger, estimateFurusatoLimit } from '../logic/furusato_calculator.js';
 const el = id => /** @type {HTMLInputElement & HTMLSelectElement} */ (document.getElementById(id));
-const yen = value => value == null ? '未算出' : `¥${value.toLocaleString()}`;
 const resultList = rows => `<dl class="tax-result-grid">${rows.map(([label, value], index) => `<div class="tax-result${index === 0 ? ' tax-result-primary' : ''}"><dt>${escapeHtml(label)} </dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
 export class FurusatoController {
 	constructor(coordinator) {
@@ -123,13 +122,13 @@ export class FurusatoController {
 	renderSummary(transactions, config, year, calculation) {
 		const summary = buildFurusatoSummary(transactions, config, year, { calculation });
 		el('furusato-card').style.display = this.coordinator.analyticsTarget === 'budget' && (summary.records.length || summary.confirmed) ? 'block' : 'none';
-		const text = `${year}年 確定寄附 ${yen(summary.confirmed)} / 予定 ${yen(summary.planned)} / 金額未入力 ${summary.pending}件 / 概算上限 ${yen(summary.limit)} / ${summary.remaining !== null && summary.remaining < 0 ? '超過額 ' + yen(-summary.remaining) : '残り ' + yen(summary.remaining)} / ${Number(year) - 1}年の取得済み確定収入 ${summary.previousCount}件・合計 ${yen(summary.previousIncome)}`;
+		const text = `${year}年 確定寄附 ${yenOrUnknown(summary.confirmed)} / 予定 ${yenOrUnknown(summary.planned)} / 金額未入力 ${summary.pending}件 / 概算上限 ${yenOrUnknown(summary.limit)} / ${summary.remaining !== null && summary.remaining < 0 ? '超過額 ' + yenOrUnknown(-summary.remaining) : '残り ' + yenOrUnknown(summary.remaining)} / ${Number(year) - 1}年の取得済み確定収入 ${summary.previousCount}件・合計 ${yenOrUnknown(summary.previousIncome)}`;
 		el('furusato-summary').textContent = text;
 		el('furusato-tax-summary').innerHTML = resultList([
-			['概算上限', yen(summary.limit)], ['確定寄附', yen(summary.confirmed)],
-			[summary.remaining !== null && summary.remaining < 0 ? '超過額' : '残り', yen(summary.remaining !== null && summary.remaining < 0 ? -summary.remaining : summary.remaining)]
-		]) + `<p class="tax-help">${escapeHtml(`${year}年 / 予定 ${yen(summary.planned)} / 金額未入力 ${summary.pending}件 / ${Number(year) - 1}年の取得済み確定収入 ${summary.previousCount}件・合計 ${yen(summary.previousIncome)}`)}</p>`;
-		el('furusato-records').innerHTML = `<table class="summary-table"><caption>${year}年の取得済み寄附一覧</caption><thead><tr><th>取引日</th><th>メモ</th><th>状態</th><th>金額</th></tr></thead><tbody>${summary.records.map(tx => `<tr><td>${escapeHtml(tx.date)}</td><td>${escapeHtml(tx.memo || '')}</td><td>${tx.status === 'confirmed' ? '確定' : '予定'}</td><td>${tx.amount_pending ? '金額未入力' : yen(tx.amount)}</td></tr>`).join('')}</tbody></table>`;
+			['概算上限', yenOrUnknown(summary.limit)], ['確定寄附', yenOrUnknown(summary.confirmed)],
+			[summary.remaining !== null && summary.remaining < 0 ? '超過額' : '残り', yenOrUnknown(summary.remaining !== null && summary.remaining < 0 ? -summary.remaining : summary.remaining)]
+		]) + `<p class="tax-help">${escapeHtml(`${year}年 / 予定 ${yenOrUnknown(summary.planned)} / 金額未入力 ${summary.pending}件 / ${Number(year) - 1}年の取得済み確定収入 ${summary.previousCount}件・合計 ${yenOrUnknown(summary.previousIncome)}`)}</p>`;
+		el('furusato-records').innerHTML = `<table class="summary-table"><caption>${year}年の取得済み寄附一覧</caption><thead><tr><th>取引日</th><th>メモ</th><th>状態</th><th>金額</th></tr></thead><tbody>${summary.records.map(tx => `<tr><td>${escapeHtml(tx.date)}</td><td>${escapeHtml(tx.memo || '')}</td><td>${tx.status === 'confirmed' ? '確定' : '予定'}</td><td>${tx.amount_pending ? '金額未入力' : yenOrUnknown(tx.amount)}</td></tr>`).join('')}</tbody></table>`;
 	}
 	preview() {
 		if (!this.sourceDraft || !this.state || this.coordinator.isKeyLocked) return;
@@ -137,17 +136,17 @@ export class FurusatoController {
 		el('furusato-life-fields').hidden = !el('furusato-life-enabled').checked;
 		el('furusato-housing-fields').hidden = !el('furusato-housing-enabled').checked;
 		for (const field of Object.keys(FURUSATO_FIELDS)) el(`furusato-value-${field}`).textContent = '';
-		for (const [field, value] of Object.entries(result.values)) el(`furusato-value-${field}`).textContent = `採用額 ${yen(value.amount)}${value.source === 'ledger' ? ` / ${value.count}件` : ''}`;
+		for (const [field, value] of Object.entries(result.values)) el(`furusato-value-${field}`).textContent = `採用額 ${yenOrUnknown(value.amount)}${value.source === 'ledger' ? ` / ${value.count}件` : ''}`;
 		const missing = [...result.missing, ...(result.progressMissing || [])];
 		el('furusato-calculation-preview').innerHTML = resultList([
-			['概算上限', yen(result.limit)], ['住民税課税所得', yen(result.residentTaxable)], ['所得税課税所得', yen(result.incomeTaxable)],
-			['調整控除後所得割', yen(result.residentTax)], ['特例税率', result.rate == null ? '未算出' : `${result.rate}%`],
-			['生命保険料控除（住民税）', yen(result.life?.resident)], ['生命保険料控除（所得税）', yen(result.life?.income)],
-			['住宅ローン控除見込', yen(result.housing?.potential)], ['住宅の住民税移行見込', yen(result.housing?.carry)],
-			['寄附後の参考自己負担', yen(result.housing?.selfCost)], ['併用前上限', yen(result.baseLimit)]
+			['概算上限', yenOrUnknown(result.limit)], ['住民税課税所得', yenOrUnknown(result.residentTaxable)], ['所得税課税所得', yenOrUnknown(result.incomeTaxable)],
+			['調整控除後所得割', yenOrUnknown(result.residentTax)], ['特例税率', result.rate == null ? '未算出' : `${result.rate}%`],
+			['生命保険料控除（住民税）', yenOrUnknown(result.life?.resident)], ['生命保険料控除（所得税）', yenOrUnknown(result.life?.income)],
+			['住宅ローン控除見込', yenOrUnknown(result.housing?.potential)], ['住宅の住民税移行見込', yenOrUnknown(result.housing?.carry)],
+			['寄附後の参考自己負担', yenOrUnknown(result.housing?.selfCost)], ['併用前上限', yenOrUnknown(result.baseLimit)]
 		]) + (missing.length ? `<p class="tax-missing">不足項目: ${escapeHtml(missing.join('、'))}</p>` : '');
 		const data = buildFurusatoLedgerSummary(this.state.transactions, config, year);
-		el('furusato-ledger-summary').innerHTML = `<div class="tax-table-scroll"><table class="summary-table"><caption>取得済み明細の参考集計</caption><thead><tr><th>項目</th><th>前年（件数）</th><th>当年（件数）</th></tr></thead><tbody>${Object.entries(FURUSATO_FIELDS).map(([field, def]) => `<tr><th scope="row">${escapeHtml(def.label)}</th><td>${escapeHtml(yen(data[field].previous.amount))} / ${data[field].previous.count}件</td><td>${escapeHtml(yen(data[field].current.amount))} / ${data[field].current.count}件</td></tr>`).join('')}</tbody></table></div>`;
+		el('furusato-ledger-summary').innerHTML = `<div class="tax-table-scroll"><table class="summary-table"><caption>取得済み明細の参考集計</caption><thead><tr><th>項目</th><th>前年（件数）</th><th>当年（件数）</th></tr></thead><tbody>${Object.entries(FURUSATO_FIELDS).map(([field, def]) => `<tr><th scope="row">${escapeHtml(def.label)}</th><td>${escapeHtml(yenOrUnknown(data[field].previous.amount))} / ${data[field].previous.count}件</td><td>${escapeHtml(yenOrUnknown(data[field].current.amount))} / ${data[field].current.count}件</td></tr>`).join('')}</tbody></table></div>`;
 	}
 	setFormBusy(busy) {
 		this.taxBusy = busy;

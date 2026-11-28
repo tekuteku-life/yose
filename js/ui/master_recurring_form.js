@@ -3,6 +3,7 @@
  */
 
 import { escapeHtml, formatDate } from '../logic.js';
+import { optionLabel } from './option_markup.js';
 
 export function renderRecurringForm(ctrl, ctx) {
 	const { config, item, title, body } = ctx;
@@ -11,7 +12,7 @@ export function renderRecurringForm(ctrl, ctx) {
 	const actualChild = item?.actual_subcategory_id !== undefined ? item.actual_subcategory_id : actualCategory === item?.category_id ? item?.subcategory_id : null;
 	const sameClassification = isNew || (item.category_id === actualCategory && (item.subcategory_id || '') === (actualChild || ''));
 	title.textContent = isNew ? '📅 新規定期ルールの追加' : `📅 定期ルールの編集: ${item.name}`;
-	const options = (items, current, preserve = true) => items.filter(candidate => !candidate.is_archived || (preserve && candidate.id === current)).map(candidate => `<option value="${escapeHtml(candidate.id)}" ${candidate.id === current ? 'selected' : ''}>${escapeHtml(candidate.name)}${candidate.is_archived ? '（アーカイブ済み）' : ''}</option>`).join('');
+	const options = (items, current, preserve = true) => items.filter(candidate => !candidate.is_archived || (preserve && candidate.id === current)).map(candidate => `<option value="${escapeHtml(candidate.id)}" ${candidate.id === current ? 'selected' : ''}>${optionLabel(candidate)}</option>`).join('');
 	body.innerHTML = `
 		<form id="form-master-recurring">
 			<div class="form-group"><label class="form-label" for="m-rec-id">ルールID</label><input id="m-rec-id" class="form-control" value="${escapeHtml(item?.id || 'rec_' + Date.now().toString(36))}" ${isNew ? '' : 'readonly'} required></div>
