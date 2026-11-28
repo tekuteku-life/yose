@@ -1,5 +1,5 @@
 /** Business identities changed by a committed synchronization stage. */
-import { canonicalJsonStringify } from '../crypto.js';
+import { canonicalJsonStringify } from './canonical_json.js';
 
 const same = (a, b) => canonicalJsonStringify(a ?? null) === canonicalJsonStringify(b ?? null);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);

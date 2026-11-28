@@ -292,9 +292,11 @@ export class StorageEngine {
 		const same = (a, b) => canonicalJsonStringify(a ?? null) === canonicalJsonStringify(b ?? null);
 		const sameTransactions = records => same([...records].sort((a, b) => a.id.localeCompare(b.id)), [...expected.transactions].sort((a, b) => a.id.localeCompare(b.id)));
 		const matches = (transactions, master, snapshot, pending, base) => sameTransactions(transactions) && same(master, expected.master) && same(snapshot, expected.snapshot) && same(pending, expected.pending) && same(base, expected.base);
-		const prepared = structuredClone(replacements);
 		const previous = new Map(expected.transactions.map(record => [record.id, record]));
-		const changed = prepared.transactions?.filter(record => !same(previous.get(record.id), record)) || [];
+		// A row reused from the expected state is the same object and needs no serialized comparison.
+		const reused = new Set((replacements.transactions || []).filter(record => previous.get(record.id) === record).map(record => record.id));
+		const prepared = structuredClone(replacements);
+		const changed = prepared.transactions?.filter(record => !reused.has(record.id) && !same(previous.get(record.id), record)) || [];
 		const retained = prepared.transactions ? new Set(prepared.transactions.map(record => record.id)) : null;
 		const removed = retained ? [...previous.keys()].filter(id => !retained.has(id)) : [];
 		if (this.memoryDb) {

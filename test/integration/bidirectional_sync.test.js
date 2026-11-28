@@ -141,10 +141,11 @@ describe('Bidirectional sync and explicit month closing', () => {
 			assert.equal(gas.loadJsonFile('archives/2026-10.json', null), null);
 		});
 	}
-	it('merges a newer server version instead of acknowledging a rejected direct retroactive deletion', async () => {
+	it('merges a newer server version instead of acknowledging a rejected closed-month deletion', async () => {
 		const remote = transaction('direct_conflict', { target_month: '2026-09', date: '2026-09-20', amount: 999, updated_at: '2026-10-22T00:00:00Z' });
 		gas.saveJsonFile('archives/2026-09.json', { transactions: [remote] });
-		await sync.sendRetroactiveUpdate({ ...remote, updated_at: '2026-10-20T00:00:00Z', is_deleted: true, reclose_approved_months: ['2026-09'] });
+		await db.putTransaction({ ...remote, updated_at: '2026-10-20T00:00:00Z', is_deleted: true, reclose_approved_months: ['2026-09'], sync_status: 'unsynced' });
+		await sync.syncPendingDiffs();
 		assert.equal((await db.getTransaction(remote.id)).is_deleted, false);
 		assert.equal((await db.getTransaction(remote.id)).amount, 999);
 		assert.equal((await db.getTransaction(remote.id)).sync_status, 'synced');
@@ -184,7 +185,7 @@ describe('Bidirectional sync and explicit month closing', () => {
 			if (kind === 'missing_target') changed.target_month = '2026-08';
 			if (kind === 'planned') changed.status = 'planned';
 			if (kind === 'unknown') changed.amount_pending = true;
-			const result = kind === 'push_closed' ? gas.handlePushDiff({ transactions: [changed] }) : gas.handleRetroactiveUpdate({ transaction: changed });
+			const result = gas.handlePushDiff({ transactions: [changed] });
 			assert.equal(result.success, false);
 			assert.deepEqual(names.map(name => gas.loadJsonFile(name, null)), before);
 		});
@@ -193,7 +194,7 @@ describe('Bidirectional sync and explicit month closing', () => {
 	it('does not replace a newer archived version with a stale reclose upload', () => {
 		const current = transaction('archive_newer', { target_month: '2026-09', amount: 999, updated_at: '2026-10-22T00:00:00Z' });
 		gas.saveJsonFile('archives/2026-09.json', { transactions: [current] });
-		gas.handleRetroactiveUpdate({ transaction: { ...current, amount: 100, updated_at: '2026-10-20T00:00:00Z', reclose_approved_months: ['2026-09'] } });
+		gas.handlePushDiff({ transactions: [{ ...current, amount: 100, updated_at: '2026-10-20T00:00:00Z', reclose_approved_months: ['2026-09'] }] });
 		assert.equal(gas.loadJsonFile('archives/2026-09.json').transactions[0].amount, 999);
 	});
 

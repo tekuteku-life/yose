@@ -6,6 +6,9 @@ import { createSignedRequest, canonicalJsonStringify } from './crypto.js';
 import { DEFAULT_MASTER_CONFIG } from './db/defaults.js';
 import { sharedMasterConfig, mergeMasterConfigs, resolveMasterConflicts } from './logic/master_sync.js';
 import { businessChanges, countBusinessChanges, unionBusinessChanges } from './logic/sync_changes.js';
+import { transactionContentVersion } from './logic/canonical_json.js';
+
+export { transactionContentVersion };
 
 class MasterConflictError extends Error {
 	constructor(paths, cancelled, reason = null) {
@@ -216,7 +219,7 @@ export class SyncManager {
 		this.assertSession(isSessionValid);
 		const mergeResult = mergeMasterConfigs(base, sharedLocal, remote);
 		const { conflicts } = mergeResult;
-		let config = mergeResult.config;
+		let config = mergeResult.config, validated = false;
 		if (conflicts.length) {
 			this.masterConflictPaths = [...conflicts];
 			if (!approveMasterConflict) throw new MasterConflictError(conflicts, false);
@@ -238,13 +241,16 @@ export class SyncManager {
 			if (!choices) throw new MasterConflictError(conflicts, true);
 			if (canonicalJsonStringify(sharedMasterConfig(await this.db.getMasterConfig())) !== canonicalJsonStringify(sharedLocal)) throw new MasterConflictError(conflicts, false, 'local_changed');
 			config = await validateChoices(choices);
+			validated = true;
 		}
 		if (!isSessionValid()) throw new Error('認証がロックまたは変更されました。解除後に設定を確認し直してください。');
 		let accepted = remote;
 		if (canonicalJsonStringify(config) !== canonicalJsonStringify(remote)) {
 			// Reject an invalid candidate before sending it; without an upload commitMasterSync validates the same candidate.
-			await this.db.validateRemoteState(config, remoteState || {}, local);
-			if (!isSessionValid()) throw new Error('認証がロックまたは変更されました。解除後に設定を確認し直してください。');
+			if (!validated) {
+				await this.db.validateRemoteState(config, remoteState || {}, local);
+				if (!isSessionValid()) throw new Error('認証がロックまたは変更されました。解除後に設定を確認し直してください。');
+			}
 			const response = await this.sendRequest('update_master', { master_config: config, base_version: canonicalJsonStringify(remote) }, { isSessionValid });
 			this.assertSession(isSessionValid);
 			if (response.master_conflict) throw new Error('設定マスタが別端末で更新されました。手元の変更を保持しています。手動差分同期で再取得してください。');
@@ -360,10 +366,6 @@ export class SyncManager {
 		const attempt = this._attempt;
 		if (!attempt || action === 'fetch_master') return;
 		attempt.sentAfterReceive = action !== 'fetch_state';
-	}
-
-	async sendAction(action, payload, options) {
-		return this.sendRequest(action, payload, options);
 	}
 
 	/**
@@ -495,9 +497,9 @@ export class SyncManager {
 			this.assertSession(attempt.valid);
 			downloadedCount += first.count;
 			attempt.result.downloaded_count = downloadedCount;
-			pendingCount = (await this.db.getUnsyncedTransactions()).length;
-			const closed = (await this.db.getSnapshot())?.last_closed_month;
 			const pending = await this.db.getUnsyncedTransactions();
+			pendingCount = pending.length;
+			const closed = (await this.db.getSnapshot())?.last_closed_month;
 			const archivedMonths = new Map((first.response.archived_transactions || []).map(record => [record.id, record.target_month]));
 			const affectedMonths = tx => [tx.target_month, tx.previous_target_month, archivedMonths.get(tx.id)].filter(month => month && closed && month <= closed);
 			const awaiting = pending.filter(tx => affectedMonths(tx).some(month => !tx.reclose_approved_months?.includes(month)));
@@ -528,7 +530,8 @@ export class SyncManager {
 			}
 			this.assertSession(attempt.valid);
 			this.lastSyncedAt = new Date().toISOString();
-			return await this.finishAttempt(attempt, { status: 'synced', synced_count: syncedCount, downloaded_count: downloadedCount, pending_count: (await this.db.getUnsyncedTransactions()).length });
+			// finishAttempt reads the current pending count for a still-valid attempt.
+			return await this.finishAttempt(attempt, { status: 'synced', synced_count: syncedCount, downloaded_count: downloadedCount, pending_count: pendingCount });
 		} catch (error) {
 			if (error instanceof MasterConflictError) return await this.finishAttempt(attempt, this.masterConflictOutcome(error, syncedCount, downloadedCount, pendingCount, attempt));
 			const failure = new Error(`${stage}: ${error.message}`); await this.failAttempt(attempt, failure); throw failure;
@@ -563,85 +566,4 @@ export class SyncManager {
 		finally { this.endAttempt(attempt); }
 	}
 
-	/**
-	 * Send retroactive update for a past closed month
-	 */
-	async sendRetroactiveUpdate(transaction, { expectedTransaction = undefined } = {}) {
-		if (this.isSyncing) {
-			throw new Error('Another sync operation is in progress');
-		}
-		const attempt = this.beginAttempt();
-		const isSessionValid = this.sessionGuard({ parent: attempt.valid });
-
-		try {
-			const requested = structuredClone(transaction);
-			const original = await this.db.getTransaction(requested.id) || null;
-			const expected = expectedTransaction === undefined ? original : structuredClone(expectedTransaction);
-			if (canonicalJsonStringify(expected) !== canonicalJsonStringify(original)) throw new Error('明細が変更されました。再確認してください。');
-			const alreadySaved = original && canonicalJsonStringify(requested) === canonicalJsonStringify(original);
-			await this.flushPendingImport({ isSessionValid });
-			this.assertSession(isSessionValid);
-			let submitted;
-			if (alreadySaved) {
-				const current = await this.db.getTransaction(requested.id) || null;
-				if (canonicalJsonStringify(current) !== canonicalJsonStringify(original)) throw new Error('明細が変更されました。再確認してください。');
-				submitted = current;
-			} else {
-				submitted = await this.db.putTransaction(requested, { expectedTransactions: expected ? [expected] : [], isSessionValid });
-			}
-			await this.syncMasterBeforeSend({ isSessionValid });
-			this.assertSession(isSessionValid);
-
-			const response = await this.sendRequest('retroactive_update', {
-				transaction: submitted,
-				...(submitted.previous_target_month ? { previous_target_month: submitted.previous_target_month } : {})
-			}, { isSessionValid });
-
-			const committed = await this.db.commitSyncResponse([submitted], { ...response, accepted_ids: response.conflict ? [] : [submitted.id] }, { isSessionValid });
-			this.assertSession(isSessionValid);
-			this.recordCommitted(attempt, committed);
-			await this.finishAttempt(attempt, { status: 'synced', synced_count: committed.synced_count, downloaded_count: committed.downloaded_count });
-			this.assertSession(isSessionValid);
-
-			this.lastSyncedAt = new Date().toISOString();
-			return response;
-		} catch (err) {
-			await this.failAttempt(attempt, err);
-			throw err;
-		} finally {
-			this.endAttempt(attempt);
-		}
-	}
-
-	/**
-	 * Fetch current remote state (master_config, snapshot, pending_diffs)
-	 */
-	async fetchRemoteState() {
-		if (this.isSyncing) {
-			throw new Error('Another sync operation is in progress');
-		}
-		const attempt = this.beginAttempt();
-		let pendingCount = 0;
-		try {
-			await this.flushPendingImport({ isSessionValid: attempt.valid });
-			pendingCount = (await this.db.getUnsyncedTransactions()).length;
-			this.assertSession(attempt.valid);
-			const { response, count } = await this.downloadTransactions(null, { isSessionValid: attempt.valid });
-			await this.finishAttempt(attempt, { status: 'synced', downloaded_count: count });
-			return response;
-		} catch (error) {
-			if (error instanceof MasterConflictError) return await this.finishAttempt(attempt, this.masterConflictOutcome(error, 0, 0, pendingCount, attempt));
-			await this.failAttempt(attempt, error); throw error;
-		} finally {
-			this.endAttempt(attempt);
-		}
-	}
-
-}
-
-
-export function transactionContentVersion(transaction) {
-	const content = { ...transaction };
-	delete content.sync_status; delete content.previous_target_month; delete content.reclose_approved_months;
-	return canonicalJsonStringify(content);
 }

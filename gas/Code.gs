@@ -153,10 +153,6 @@ function decodePrimeOrderPoint(bytes, rejectIdentity) {
 	return point;
 }
 
-function isValidEd25519PublicKey(bytes) {
-	return decodePrimeOrderPoint(bytes, true) !== null;
-}
-
 /** Verify canonical Ed25519 points and the signature equation. */
 function verifyEd25519(pubKeyBytes, sigBytes, msgBytes) {
 	if (!(sigBytes instanceof Uint8Array) || sigBytes.length !== 64) return false;
@@ -176,19 +172,11 @@ function verifyEd25519(pubKeyBytes, sigBytes, msgBytes) {
 // 2. Storage & Properties Layer
 // ==========================================
 
-const FOLDER_NAME = '家計簿データ';
-
 function getScriptProp(key) {
 	if (typeof PropertiesService !== 'undefined') {
 		return PropertiesService.getScriptProperties().getProperty(key);
 	}
 	return null;
-}
-
-function setScriptProp(key, value) {
-	if (typeof PropertiesService !== 'undefined') {
-		PropertiesService.getScriptProperties().setProperty(key, value);
-	}
 }
 
 function getRegisteredPublicKeys() {
@@ -298,19 +286,6 @@ function listArchiveMonths() {
 	return months;
 }
 
-function loadJsonFromSheet(sheet, defaultContent = {}) {
-	try {
-		const lastRow = sheet.getLastRow();
-		if (lastRow === 0) return defaultContent;
-		const values = sheet.getRange(1, 1, lastRow, 1).getValues();
-		const str = values.map(r => r[0]).join('');
-		if (!str.trim()) return defaultContent;
-		return JSON.parse(str);
-	} catch (e) {
-		return defaultContent;
-	}
-}
-
 function saveJsonToSheet(sheet, data) {
 	const jsonStr = (typeof data === 'string') ? data : JSON.stringify(data);
 	const CHUNK_SIZE = 40000;
@@ -324,31 +299,6 @@ function saveJsonToSheet(sheet, data) {
 	if (typeof sheet.getRange === 'function') {
 		sheet.getRange(1, 1, chunks.length, 1).setValues(chunks);
 	}
-}
-
-function getDataFolder() {
-	return getStorageSpreadsheet();
-}
-
-function getOrCreateFile(fileName, defaultContent = '{}') {
-	const ss = getStorageSpreadsheet();
-	const sheetName = safeSheetName(fileName);
-	let sheet = ss ? ss.getSheetByName(sheetName) : null;
-	if (!sheet && ss) {
-		sheet = ss.insertSheet(sheetName);
-		saveJsonToSheet(sheet, defaultContent);
-	}
-	return {
-		getName: () => fileName,
-		getId: () => sheetName,
-		getBlob: () => ({
-			getDataAsString: () => JSON.stringify(loadJsonFromSheet(sheet, defaultContent))
-		}),
-		setContent: (content) => {
-			forgetSheetText(sheetName);
-			saveJsonToSheet(sheet, content);
-		}
-	};
 }
 
 let stagedMutationWrites = null;
@@ -383,6 +333,14 @@ function saveJsonFile(fileName, data) {
 // 3. Web App Request Handlers
 // ==========================================
 
+// BEGIN GENERATED CANONICAL JSON
+/** Dependency-free canonical JSON helpers. Embedded verbatim into GAS by scripts/sync_gas_integrity.mjs. */
+
+/**
+ * Canonical JSON serialization with deterministically sorted object keys.
+ * @param {any} obj
+ * @returns {string}
+ */
 function canonicalJsonStringify(obj) {
 	if (obj === null || typeof obj !== 'object') {
 		return JSON.stringify(obj);
@@ -407,6 +365,14 @@ function canonicalJsonStringify(obj) {
 	return '{' + keyValues.join(',') + '}';
 }
 
+/** Version of a transaction's content, excluding the sync status and the reclose metadata of a submitted change. */
+function transactionContentVersion(transaction) {
+	const content = { ...transaction };
+	delete content.sync_status; delete content.previous_target_month; delete content.reclose_approved_months;
+	return canonicalJsonStringify(content);
+}
+// END GENERATED CANONICAL JSON
+
 function doGet(e) {
 	return createResponse({
 		status: 'ok',
@@ -423,7 +389,7 @@ function authUtf8Bytes(text) {
 const AUTH_WINDOW_MS = 300000;
 const AUTH_REPLAY_PREFIX = 'AUTH_REPLAY_';
 const AUTH_REPLAY_LIMIT = 1024;
-const AUTH_ACTIONS = new Set(['push_diff', 'close_month', 'retroactive_update', 'replace_import', 'fetch_state', 'fetch_master', 'update_master', 'update_external_assets']);
+const AUTH_ACTIONS = new Set(['push_diff', 'close_month', 'replace_import', 'fetch_state', 'fetch_master', 'update_master']);
 
 function validAuthTime(timestamp, now) {
 	return Number.isSafeInteger(timestamp) && timestamp > 0 && Math.abs(now - timestamp) <= AUTH_WINDOW_MS;
@@ -531,8 +497,6 @@ function dispatchAction(action, payload) {
 			return handlePushDiff(payload);
 		case 'close_month':
 			return handleCloseMonth(payload);
-		case 'retroactive_update':
-			return handleRetroactiveUpdate(payload);
 		case 'replace_import':
 			return handleReplaceImport(payload);
 		case 'fetch_state':
@@ -541,8 +505,6 @@ function dispatchAction(action, payload) {
 			return { success: true, master_config: sharedMasterConfig(loadJsonFile('master_config.json', { schema_version: 2 })) };
 		case 'update_master':
 			return handleUpdateMaster(payload);
-		case 'update_external_assets':
-			return handleUpdateExternalAssets(payload);
 		default:
 			return { success: false, error: `Unknown action: ${action}` };
 	}
@@ -581,18 +543,12 @@ function runIntegrityMutation(action, callback) {
 			result = callback();
 			if (!result?.success) return result;
 			const after = integrityState();
-			createDataIntegrityValidator().assertChange(before, after, { allowArchivedReferences: ['push_diff', 'retroactive_update', 'close_month'].includes(action) });
+			createDataIntegrityValidator().assertChange(before, after, { allowArchivedReferences: ['push_diff', 'close_month'].includes(action) });
 			writes = [...stagedMutationWrites].map(([file, data]) => ({ file, data }));
 		} finally { stagedMutationWrites = null; }
 		if (writes.length) commitMutationWrites(`mutation-${action}-${Date.now()}`, writes);
 		return result;
 	} catch (error) { return { success: false, error: error.message }; }
-}
-
-function transactionContentVersion(transaction) {
-	const content = { ...transaction };
-	delete content.sync_status; delete content.previous_target_month; delete content.reclose_approved_months;
-	return canonicalJsonStringify(content);
 }
 
 function storedTransaction(transaction) {
@@ -871,18 +827,6 @@ function applyCloseMonth(payload) {
 	return { success: true, snapshot: loadJsonFile('summary_snapshot.json'), archived_count: closedRecords.length, archived_transactions: closedRecords };
 }
 
-function handleRetroactiveUpdate(payload) {
-	return runIntegrityMutation('retroactive_update', () => applyRetroactiveUpdate(payload));
-}
-
-function applyRetroactiveUpdate(payload) {
-	const tx = payload?.transaction;
-	if (!tx?.id || (!(tx.is_deleted === true && tx.target_month === undefined) && !/^\d{4}-\d{2}$/.test(tx.target_month || ''))) return { success: false, error: 'Missing transaction or target_month' };
-	const result = applyTransactionBatch([{ ...tx, ...(Object.hasOwn(payload, 'previous_target_month') ? { previous_target_month: payload.previous_target_month } : {}) }]);
-	if (!result.success) return result;
-	return { success: true, snapshot: result.snapshot, ...(result.conflicts.length ? { conflict: true, transaction: result.conflicts[0] } : {}) };
-}
-
 function recalculateArchiveCascade(snapshot) {
 	if (!snapshot || !snapshot.monthly_summaries) return;
 	const previousContent = canonicalJsonStringify(snapshot);
@@ -907,21 +851,6 @@ function recalculateArchiveCascade(snapshot) {
 	if (canonicalJsonStringify(snapshot) === previousContent) return;
 	snapshot.calculated_at = new Date().toISOString();
 	saveJsonFile('summary_snapshot.json', snapshot);
-}
-
-function handleUpdateExternalAssets(payload) {
-	return runIntegrityMutation('update_external_assets', () => applyUpdateExternalAssets(payload));
-}
-
-function applyUpdateExternalAssets(payload) {
-	if (!payload || !Array.isArray(payload.external_assets)) return { success: false, error: 'Invalid external_assets' };
-	const snapshot = loadJsonFile('summary_snapshot.json', { external_assets: [] });
-	if (Array.isArray(payload.external_assets)) {
-		snapshot.external_assets = payload.external_assets;
-		snapshot.calculated_at = new Date().toISOString();
-		saveJsonFile('summary_snapshot.json', snapshot);
-	}
-	return { success: true, snapshot: snapshot };
 }
 
 function computeMonthlySummary(transactions, initialBalances = {}) {
@@ -1381,7 +1310,7 @@ if (typeof module !== 'undefined' && module.exports) {
 		doGet,
 		doPost,
 		verifyEd25519,
-		isValidEd25519PublicKey,
+		decodePrimeOrderPoint,
 		pointAdd,
 		pointMul,
 		recoverX,
@@ -1391,23 +1320,17 @@ if (typeof module !== 'undefined' && module.exports) {
 		handleAction,
 		handlePushDiff,
 		handleCloseMonth,
-		handleRetroactiveUpdate,
 		recalculateArchiveCascade,
 		computeMonthlySummary,
-		getOrCreateFile,
-		getDataFolder,
 		getStorageSpreadsheet,
 		safeSheetName,
-		loadJsonFromSheet,
 		saveJsonToSheet,
 		initialSetup,
 		loadJsonFile,
 		saveJsonFile,
 		getScriptProp,
-		setScriptProp,
 		createResponse,
 		getRegisteredPublicKeys,
-		handleUpdateExternalAssets,
 		handleUpdateMaster,
 		handleFetchState,
 		stateDigest,

@@ -111,10 +111,9 @@ describe('review67 JS and signed GAS integrity use the intended diagnostic path'
 		const invalid = clone(valid); change(invalid); const issues = dataIntegrity.issues(invalid);
 		assert.ok(issues.some(issue => issue.code === code && issue.path === path), JSON.stringify(issues));
 		const before = raw(), base = gas.handleAction('fetch_state', {}).state_version;
-		const actions = kind === 'tx' ? ['push_diff', 'retroactive_update'] : kind === 'master' ? ['update_master', 'replace_import'] : ['replace_import'];
+		const actions = kind === 'tx' ? ['push_diff'] : kind === 'master' ? ['update_master', 'replace_import'] : ['replace_import'];
 		for (const action of actions) {
-			const payload = action === 'push_diff' ? { transactions: invalid.transactions } : action === 'retroactive_update' ? { transaction: invalid.transactions[0] } : action === 'update_master' ? { master_config: invalid.master_config, base_version: gas.canonicalJsonStringify(valid.master_config) } : { import_id: `invalid-${name.replaceAll(' ', '-')}`, base_version: base, data: { schema_version: 2, export_type: 'full_backup', ...invalid } };
-			if (name === 'duplicate settlement' && action === 'retroactive_update') continue;
+			const payload = action === 'push_diff' ? { transactions: invalid.transactions } : action === 'update_master' ? { master_config: invalid.master_config, base_version: gas.canonicalJsonStringify(valid.master_config) } : { import_id: `invalid-${name.replaceAll(' ', '-')}`, base_version: base, data: { schema_version: 2, export_type: 'full_backup', ...invalid } };
 			const response = await post(action, payload); assert.equal(response.success, false, action); assert.ok(String(response.error).includes(path), `${action}: ${response.error}`); assert.deepEqual(raw(), before);
 		}
 		const control = await post('replace_import', { import_id: 'valid-control', base_version: base, data: { schema_version: 2, export_type: 'full_backup', ...valid } });

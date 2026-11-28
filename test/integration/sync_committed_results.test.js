@@ -20,10 +20,9 @@ async function setup(entry, failAfterCommit) {
 		let response = { success: true, master_config: sharedMasterConfig(master) };
 		if (request.action === 'fetch_state') {
 			fetches++;
-			response = { ...response, snapshot, archived_transactions: [], archive_months: [], pending_diffs: entry === 'fetchRemoteState' || fetches === 2 ? [transaction('new-remote')] : [] };
+			response = { ...response, snapshot, archived_transactions: [], archive_months: [], pending_diffs: fetches === 2 ? [transaction('new-remote')] : [] };
 		}
 		if (request.action === 'push_diff') response = entry === 'syncBidirectional' ? { success: true, accepted_ids: request.payload.transactions.map(row => row.id), conflicts: [] } : { success: true, accepted_ids: [], conflicts: [newer] };
-		if (request.action === 'retroactive_update') response = { success: true, conflict: true, transaction: newer };
 		if (request.action === 'close_month') response = { success: true, snapshot: { ...snapshot, last_closed_month: '2026-10', account_balances: { ...snapshot.account_balances, acc_wallet: snapshot.account_balances.acc_wallet - 100 }, monthly_summaries: { '2026-10': { income_total: 0, expense_total: 100, net_income: -100 } } } };
 		return { ok: true, text: async () => JSON.stringify(response) };
 	} });
@@ -37,26 +36,26 @@ async function setup(entry, failAfterCommit) {
 	const responseCommit = db.commitSyncResponse.bind(db);
 	db.commitSyncResponse = async (...args) => {
 		const result = await responseCommit(...args), response = args[1];
-		if (response.conflicts?.length || response.transaction || response.snapshot?.last_closed_month === '2026-10') arm();
+		if (response.conflicts?.length || response.snapshot?.last_closed_month === '2026-10') arm();
 		return result;
 	};
 	return { db, sync, isArmed: () => armed };
 }
 
 describe('confirmed synchronization results survive later bookkeeping read failures', () => {
-	for (const entry of ['fetchRemoteState', 'syncBidirectional', 'sendRetroactiveUpdate', 'syncPendingDiffs', 'closeMonth']) {
+	for (const entry of ['syncBidirectional', 'syncPendingDiffs', 'closeMonth']) {
 		it(`keeps committed receive work in ${entry} lastResult when its next pending read fails`, async () => {
-			const { db, sync, isArmed } = await setup(entry, true), args = entry === 'closeMonth' ? ['2026-10'] : entry === 'sendRetroactiveUpdate' ? [await db.getTransaction('base-row')] : [];
+			const { db, sync, isArmed } = await setup(entry, true), args = entry === 'closeMonth' ? ['2026-10'] : [];
 			await assert.rejects(sync[entry](...args), /pending read failed after confirmed commit/); assert.equal(isArmed(), true);
 			const snapshotOnly = entry === 'closeMonth';
 			if (snapshotOnly) assert.equal((await db.getSnapshot()).last_closed_month, '2026-10');
-			else { const received = await db.getTransaction(['fetchRemoteState', 'syncBidirectional'].includes(entry) ? 'new-remote' : 'base-row'); assert.equal(received.amount, ['fetchRemoteState', 'syncBidirectional'].includes(entry) ? 100 : 900); assert.equal(received.sync_status, 'synced'); }
+			else { const received = await db.getTransaction(entry === 'syncBidirectional' ? 'new-remote' : 'base-row'); assert.equal(received.amount, entry === 'syncBidirectional' ? 100 : 900); assert.equal(received.sync_status, 'synced'); }
 			assert.equal(sync.lastResult.status, 'failed'); assert.equal(sync.lastResult.downloaded_count, snapshotOnly ? 0 : 1, 'confirmed receive count must not wait for a later pending read');
 			assert.deepEqual(sync.lastResult.changes.received, snapshotOnly ? { summary_snapshot: 1 } : {});
 			assert.equal(sync.lastResult.partial, true, 'a later read failure must preserve the already committed partial result'); assert.equal(sync.isSyncing, false);
 		});
 		it(`counts the same confirmed work only once when ${entry} finalization succeeds`, async () => {
-			const { db, sync } = await setup(entry, false), args = entry === 'closeMonth' ? ['2026-10'] : entry === 'sendRetroactiveUpdate' ? [await db.getTransaction('base-row')] : [];
+			const { db, sync } = await setup(entry, false), args = entry === 'closeMonth' ? ['2026-10'] : [];
 			await sync[entry](...args); assert.equal(sync.lastResult.status, 'synced'); assert.equal(sync.lastResult.downloaded_count, entry === 'closeMonth' ? 0 : 1); assert.equal(sync.lastResult.partial, false);
 		});
 	}

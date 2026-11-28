@@ -7,7 +7,7 @@ import { MockGasEnvironment } from '../helpers/gas_mock.js';
 const gas = createRequire(import.meta.url)('../../gas/Code.gs');
 const clone = value => JSON.parse(JSON.stringify(value));
 const state = () => gas.handleAction('fetch_state', {});
-const send = (action, tx) => gas.handleAction(action, action === 'push_diff' ? { transactions: [tx] } : { transaction: tx });
+const send = (action, tx) => gas.handleAction(action, { transactions: [tx] });
 
 describe('GAS integrity at every write boundary', () => {
 	let env;
@@ -18,7 +18,8 @@ describe('GAS integrity at every write boundary', () => {
 		gas.saveJsonFile('pending_diffs.json', { schema_version: 2, transactions: [] });
 	});
 	afterEach(() => env.teardownGlobals());
-	for (const action of ['push_diff', 'retroactive_update']) {
+	{
+		const action = 'push_diff';
 		for (const [label, patch] of [
 			['missing ID', { id: '' }], ['unsafe ID', { id: '__proto__' }], ['invalid type', { type: 'other' }],
 			['invalid status', { status: 'other' }], ['invalid date', { date: '2026-02-30' }], ['invalid month', { target_month: '2026-13' }],
@@ -73,13 +74,15 @@ describe('GAS integrity at every write boundary', () => {
 		});
 	}
 	for (const external_assets of [null, {}, [{ id: 'asset', name: 'invalid', market_value: 'bad' }], [{ id: '__proto__', name: 'invalid', market_value: 1 }]]) {
-		it(`rejects malformed external assets ${JSON.stringify(external_assets)}`, () => {
+		// Stored snapshots may still carry external assets, so an imported snapshot validates them.
+		it(`rejects malformed external assets ${JSON.stringify(external_assets)} in an imported snapshot`, () => {
 			const before = state();
-			assert.equal(gas.handleAction('update_external_assets', { external_assets }).success, false);
+			assert.equal(gas.handleAction('replace_import', { import_id: 'external-assets', base_version: before.state_version, data: { schema_version: 2, export_type: 'summary_snapshot', summary_snapshot: { ...before.snapshot, external_assets } } }).success, false);
 			assert.deepEqual(state(), before);
 		});
 	}
-	for (const action of ['push_diff', 'retroactive_update']) {
+	{
+		const action = 'push_diff';
 		it(`${action} accepts a historical reference archived before its first synchronization`, () => {
 			const config = clone(DEFAULT_MASTER_CONFIG); config.categories.find(category => category.id === 'cat_food').is_archived = true;
 			gas.saveJsonFile('master_config.json', config);
@@ -143,7 +146,7 @@ describe('GAS integrity at every write boundary', () => {
 		assert.equal(state().snapshot.account_balances.acc_wallet, 14950);
 	});
 	for (const failAt of ['replacement_journal', 'replacement_commit', 'arch_2026-09', 'pending_diffs', 'summary_snapshot']) {
-		it(`recovers an interrupted retroactive move at ${failAt} without losing the transaction`, () => {
+		it(`recovers an interrupted closed-month move at ${failAt} without losing the transaction`, () => {
 			assert.equal(send('push_diff', transaction('move', { date: '2026-09-01', target_month: '2026-09' })).success, true);
 			assert.equal(gas.handleAction('close_month', { target_month: '2026-09' }).success, true);
 			const before = state();
@@ -160,7 +163,7 @@ describe('GAS integrity at every write boundary', () => {
 			for (const sheet of env.spreadsheet.getSheets()) patchSheet(sheet);
 			const insert = env.spreadsheet.insertSheet.bind(env.spreadsheet);
 			env.spreadsheet.insertSheet = name => { const sheet = insert(name); patchSheet(sheet); return sheet; };
-			const response = send('retroactive_update', transaction('move', { updated_at: '2026-10-21T00:00:00Z', reclose_approved_months: ['2026-09'] }));
+			const response = send('push_diff', transaction('move', { updated_at: '2026-10-21T00:00:00Z', reclose_approved_months: ['2026-09'] }));
 			assert.equal(response.success, false); assert.equal(failed, true);
 			const after = state(), records = [...after.pending_diffs, ...after.archived_transactions].filter(tx => tx.id === 'move');
 			assert.equal(records.length, 1);

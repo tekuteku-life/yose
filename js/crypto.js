@@ -2,6 +2,10 @@
  * Yoseatsume Kakeibo - Web Crypto API (Ed25519 & PIN Encryption)
  */
 
+import { canonicalJsonStringify } from './logic/canonical_json.js';
+
+export { canonicalJsonStringify };
+
 export function getSubtle(cryptoObj = globalThis.crypto) {
 	const s = cryptoObj?.subtle || null;
 	if (!s) throw new Error('Web Crypto subtle is not available in this environment');
@@ -213,35 +217,6 @@ export async function decryptPrivateKeyWithPin(encryptedData, pin) {
 	} catch (err) {
 		throw new Error('PIN decryption failed: Invalid PIN or corrupted data');
 	}
-}
-
-/**
- * Canonical JSON serialization with deterministically sorted object keys
- * @param {any} obj
- * @returns {string}
- */
-export function canonicalJsonStringify(obj) {
-	if (obj === null || typeof obj !== 'object') {
-		return JSON.stringify(obj);
-	}
-	if (Array.isArray(obj)) {
-		return '[' + Array.from(obj, item => {
-			if (item === undefined || typeof item === 'function' || typeof item === 'symbol') {
-				return 'null';
-			}
-			return canonicalJsonStringify(item);
-		}).join(',') + ']';
-	}
-	const sortedKeys = Object.keys(obj).sort();
-	const keyValues = [];
-	for (const key of sortedKeys) {
-		const val = obj[key];
-		if (val === undefined || typeof val === 'function' || typeof val === 'symbol') {
-			continue;
-		}
-		keyValues.push(JSON.stringify(key) + ':' + canonicalJsonStringify(val));
-	}
-	return '{' + keyValues.join(',') + '}';
 }
 
 /**

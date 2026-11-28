@@ -15,7 +15,7 @@ async function progress(promise, message) {
 }
 
 describe('downloaded transaction counts belong to the actual database commit', () => {
-	for (const entry of ['downloadTransactions', 'syncBidirectional', 'fetchRemoteState']) it(`does not attribute a concurrent preserved local edit to ${entry} receive counts`, { timeout: 15000 }, async () => {
+	for (const entry of ['downloadTransactions', 'syncBidirectional']) it(`does not attribute a concurrent preserved local edit to ${entry} receive counts`, { timeout: 15000 }, async () => {
 		const db = new YoseDB(createMockIndexedDB()); await db.init(); db.setEncryptionKey(await generateDatabaseMasterKey());
 		await db.saveSnapshot({ ...await db.getSnapshot(), last_closed_month: null });
 		await db.putTransactions([transaction('same-record', { sync_status: 'synced' }), transaction('outside', { sync_status: 'synced' })]);

@@ -1,5 +1,5 @@
 /** Shared master projection and deterministic three-way reconciliation. */
-import { canonicalJsonStringify } from '../crypto.js';
+import { canonicalJsonStringify } from './canonical_json.js';
 
 export const SHARED_MASTER_FIELDS = ['schema_version', 'accounts', 'categories', 'recurring_rules', 'holidays', 'annual_budgets', 'point_payment_defaults'];
 const same = (a, b) => canonicalJsonStringify(a) === canonicalJsonStringify(b);
