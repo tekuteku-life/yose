@@ -61,6 +61,8 @@ export class HeadlessBrowserDriver {
 		this.proc = null;
 		this.processClosed = null;
 		this.stopping = false;
+		// A process-group kill does not set proc.killed, so close() records the stop itself.
+		this.processStopped = false;
 		this.transportError = null;
 		this.sessionId = null;
 		this.msgId = 1;
@@ -89,6 +91,8 @@ export class HeadlessBrowserDriver {
 				'--window-size=1280,1000',
 				'--no-sandbox',
 				'--disable-gpu',
+				// Rasterize canvases in the renderer instead of a SwiftShader GPU process, which can stall on WSL.
+				'--disable-software-rasterizer',
 				'--disable-dev-shm-usage',
 				'--disable-background-networking',
 				'--disable-extensions',
@@ -96,7 +100,9 @@ export class HeadlessBrowserDriver {
 				'about:blank'
 			],
 			{
-				stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe']
+				stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'],
+				// Own process group, so close() can also stop helpers (such as the GPU process) that outlive the browser.
+				detached: true
 			}
 		);
 
@@ -366,7 +372,7 @@ export class HeadlessBrowserDriver {
 	}
 
 	async flushCoverage() {
-		if (!this.coverageDir || !this.proc || this.proc.killed) return;
+		if (!this.coverageDir || !this.proc || this.proc.killed || this.processStopped) return;
 		for (const [file, sourceHash] of this.coverageOriginals) {
 			if (instrumentOriginal(file).hash !== sourceHash) throw new Error(`Coverage source differs from original: ${file}`);
 		}
@@ -398,7 +404,7 @@ export class HeadlessBrowserDriver {
 
 	_send(method, params = {}, sessionId = undefined) {
 		if (this.transportError) return Promise.reject(this.transportError);
-		if (!this.proc || this.proc.killed || this.proc.exitCode !== null) {
+		if (!this.proc || this.proc.killed || this.processStopped || this.proc.exitCode !== null) {
 			return Promise.reject(new Error(`Chromium process is not running: ${this.stderr}`));
 		}
 		const id = this.msgId++;
@@ -574,7 +580,7 @@ export class HeadlessBrowserDriver {
 	async close() {
 		let coverageError;
 		try {
-			if (this.coverageDir && this.coverageOriginals.size && this.proc && !this.proc.killed) {
+			if (this.coverageDir && this.coverageOriginals.size && this.proc && !this.proc.killed && !this.processStopped) {
 				const state = await this._evaluateCoverage('location.origin');
 				if (state.result.value !== this.origin) {
 					await this._send('Page.navigate', { url: this.origin + '/__yose_coverage_drain__' }, this.sessionId);
@@ -588,7 +594,13 @@ export class HeadlessBrowserDriver {
 		}
 		this.pending.clear();
 		this.stopping = true;
-		if (this.proc && !this.proc.killed && this.proc.exitCode === null) this.proc.kill('SIGKILL');
+		if (this.proc && !this.proc.killed && !this.processStopped && this.proc.exitCode === null) {
+			try { process.kill(-this.proc.pid, 'SIGKILL'); } catch (error) { this.proc.kill('SIGKILL'); }
+		} else if (this.proc?.pid) {
+			// The browser may already have exited while an orphaned helper still holds the pipes.
+			try { process.kill(-this.proc.pid, 'SIGKILL'); } catch (error) { /* The whole group has already exited. */ }
+		}
+		if (this.proc) this.processStopped = true;
 		if (this.processClosed) await this.processClosed;
 		const transportError = this.transportError;
 		this.transportError = null;
