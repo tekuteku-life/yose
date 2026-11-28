@@ -154,7 +154,7 @@ describe('gas/Code.gs - Unit Tests', () => {
 			const envelope = await createSignedRequest('register_initial_key', { publicKey: pubKeyBase64 }, keyPair.privateKey);
 			assert.equal(gas.doPost({ postData: { contents: JSON.stringify(envelope) } }).success, false);
 			assert.equal(gas.getScriptProp('USER_PUBLIC_KEYS'), null);
-			gas.setScriptProp('USER_PUBLIC_KEYS', pubKeyBase64);
+			PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', pubKeyBase64);
 			assert.equal(gas.doPost({ postData: { contents: JSON.stringify(envelope) } }).success, false);
 			assert.equal(gas.getScriptProp('USER_PUBLIC_KEYS'), pubKeyBase64);
 		});
@@ -211,7 +211,7 @@ describe('gas/Code.gs - Unit Tests', () => {
 			assert.equal(res.snapshot.account_balances.acc_bank, 200000);
 		});
 
-		it('executes retroactive_update action and cascades recalculation', async () => {
+		it('cascades recalculation after an approved closed-month push', async () => {
 			globalThis.PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', pubKeyBase64);
 
 			// Setup initial master accounts
@@ -261,7 +261,7 @@ describe('gas/Code.gs - Unit Tests', () => {
 				account_id: 'acc_bank',
 				is_deleted: false
 			};
-			const retroEnv = await createSignedRequest('retroactive_update', { transaction: retroTx }, keyPair.privateKey, Date.now());
+			const retroEnv = await createSignedRequest('push_diff', { transactions: [retroTx] }, keyPair.privateKey, Date.now());
 			const retroRes = gas.doPost({ postData: { contents: JSON.stringify(retroEnv) } });
 
 			assert.equal(retroRes.success, true);
@@ -273,24 +273,25 @@ describe('gas/Code.gs - Unit Tests', () => {
 			assert.equal(retroRes.snapshot.account_balances.acc_bank, 120000);
 		});
 
-		it('executes update_external_assets and fetch_state', async () => {
+		it('executes fetch_state', async () => {
 			globalThis.PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', pubKeyBase64);
 
-			const assets = [
-				{ id: 'sec_1', name: '全世界株', quantity: 100, unit_price: 2500, market_value: 250000 }
-			];
-			const assetEnv = await createSignedRequest('update_external_assets', { external_assets: assets }, keyPair.privateKey, Date.now());
-			const assetRes = gas.doPost({ postData: { contents: JSON.stringify(assetEnv) } });
-			assert.equal(assetRes.success, true);
-			assert.deepEqual(assetRes.snapshot.external_assets, assets);
-
-			// fetch_state
 			const fetchEnv = await createSignedRequest('fetch_state', {}, keyPair.privateKey, Date.now());
 			const fetchRes = gas.doPost({ postData: { contents: JSON.stringify(fetchEnv) } });
 			assert.equal(fetchRes.success, true);
 			assert.ok(fetchRes.master_config);
 			assert.ok(fetchRes.snapshot);
 			assert.ok(Array.isArray(fetchRes.pending_diffs));
+		});
+
+		// Removed protocol actions are rejected before the lock and the replay ledger, like any unknown action.
+		for (const action of ['retroactive_update', 'update_external_assets']) it(`rejects the removed ${action} action`, async () => {
+			globalThis.PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', pubKeyBase64);
+			const before = gas.handleFetchState().state_version;
+			const request = await createSignedRequest(action, { transaction: gasTransaction('removed_path'), external_assets: [] }, keyPair.privateKey, Date.now());
+			assert.deepEqual(gas.doPost({ postData: { contents: JSON.stringify(request) } }), { success: false, error: 'Unknown action' });
+			assert.equal(gas.handleFetchState().state_version, before);
+			assert.equal(Object.keys(globalThis.PropertiesService.getScriptProperties().getProperties()).some(key => key.startsWith('AUTH_REPLAY_')), false);
 		});
 
 		it('returns error on unknown action', async () => {
@@ -348,8 +349,7 @@ describe('gas/Code.gs - Unit Tests', () => {
 		});
 
 		it('falls back to defaultContent in loadJsonFile when file content is invalid JSON', () => {
-			const corruptFile = gas.getOrCreateFile('corrupt.json');
-			corruptFile.setContent('{ corrupt json');
+			gas.saveJsonFile('corrupt.json', '{ corrupt json');
 			const loaded = gas.loadJsonFile('corrupt.json', { fallback: true });
 			assert.deepEqual(loaded, { fallback: true });
 		});
@@ -362,18 +362,6 @@ describe('gas/Code.gs - Unit Tests', () => {
 			assert.equal(res.status, 'ok');
 			assert.ok(res.folderId);
 			delete globalThis.Logger;
-		});
-
-		it('creates files when getFilesByName is not available or throws', () => {
-			const folder = gas.getDataFolder();
-			const origGetFiles = folder.getFilesByName;
-			folder.getFilesByName = () => { throw new Error('Search failed'); };
-			try {
-				const file = gas.getOrCreateFile('fallback_test.json', '{"test":1}');
-				assert.ok(file);
-			} finally {
-				folder.getFilesByName = origGetFiles;
-			}
 		});
 
 		it('handles container-bound spreadsheet requirement and error when unbound', () => {
@@ -416,17 +404,6 @@ describe('gas/Code.gs - Unit Tests', () => {
 			assert.equal(gas.safeSheetName('master_config.json'), 'master_config');
 		});
 
-		it('covers getOrCreateFile blob data string and setContent', () => {
-			const file = gas.getOrCreateFile('blob_test.json', { a: 1 });
-			assert.equal(file.getName(), 'blob_test.json');
-			assert.ok(file.getId());
-			const dataStr = file.getBlob().getDataAsString();
-			assert.ok(dataStr.includes('"a":1'));
-			file.setContent({ a: 2 });
-			const updated = file.getBlob().getDataAsString();
-			assert.ok(updated.includes('"a":2'));
-		});
-
 		it('covers public keys parsing from single JSON string and CSV fallback', () => {
 			const props = globalThis.PropertiesService.getScriptProperties();
 			// Single JSON string (not array)
@@ -459,7 +436,7 @@ describe('gas/Code.gs - Unit Tests', () => {
 				tryLock: () => false,
 				releaseLock: () => {}
 			});
-			gas.setScriptProp('USER_PUBLIC_KEYS', pubKeyBase64);
+			PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', pubKeyBase64);
 			const lockEnvelope = await createSignedRequest('fetch_state', {}, keyPair.privateKey);
 			const resLockBusy = gas.doPost({ postData: { contents: JSON.stringify(lockEnvelope) } });
 			assert.equal(resLockBusy.success, false);
@@ -484,7 +461,7 @@ describe('gas/Code.gs - Unit Tests', () => {
 			assert.match(resUnknown.error, /Unknown action/);
 		});
 
-		it('covers handleCloseMonth, handleRetroactiveUpdate, and recalculateArchiveCascade edge cases', () => {
+		it('covers handleCloseMonth and recalculateArchiveCascade edge cases', () => {
 			// handleCloseMonth without target_month
 			const closeErr = gas.handleCloseMonth({});
 			assert.equal(closeErr.success, false);
@@ -505,25 +482,6 @@ describe('gas/Code.gs - Unit Tests', () => {
 			const closeRes = gas.handleCloseMonth({ target_month: '2026-01' });
 			assert.equal(closeRes.success, true);
 			assert.equal(closeRes.snapshot.account_balances.acc_master_init, 65000);
-
-			// handleRetroactiveUpdate missing tx or target_month
-			const retroErr = gas.handleRetroactiveUpdate({});
-			assert.equal(retroErr.success, false);
-			assert.match(retroErr.error, /Missing transaction/);
-
-			// handleRetroactiveUpdate on unclosed future month (saves to pending_diffs)
-			const retroFuture = gas.handleRetroactiveUpdate({
-				transaction: {
-					...gasTransaction('tx_fut_retro', { account_id: 'acc_master_init' }),
-					id: 'tx_fut_retro',
-					target_month: '2028-12',
-					amount: 8888,
-					type: 'expense'
-				}
-			});
-			assert.equal(retroFuture.success, true);
-			const pending = gas.loadJsonFile('pending_diffs.json');
-			assert.ok(pending.transactions.some(t => t.id === 'tx_fut_retro'));
 
 			// recalculateArchiveCascade edge cases: null or empty monthly_summaries
 			gas.recalculateArchiveCascade(null);
@@ -599,13 +557,12 @@ describe('gas/Code.gs - Unit Tests', () => {
 			}
 		});
 
-		it('covers getScriptProp, setScriptProp, getRegisteredPublicKeys, createResponse and lock release error', async () => {
-			// 1. getScriptProp and setScriptProp with missing PropertiesService
+		it('covers getScriptProp, getRegisteredPublicKeys, createResponse and lock release error', async () => {
+			// 1. getScriptProp with missing PropertiesService
 			const origProps = globalThis.PropertiesService;
 			delete globalThis.PropertiesService;
 			try {
 				assert.equal(gas.getScriptProp('k'), null);
-				gas.setScriptProp('k', 'v');
 			} finally {
 				globalThis.PropertiesService = origProps;
 			}
@@ -645,10 +602,6 @@ describe('gas/Code.gs - Unit Tests', () => {
 				globalThis.LockService.getScriptLock = origLock;
 			}
 
-			// 5. handleUpdateExternalAssets with empty / non-array payload
-			const extRes = gas.handleUpdateExternalAssets({});
-			assert.equal(extRes.success, false);
-
 			// 6. handlePushDiff merging both existing and incoming transactions
 			gas.saveJsonFile('pending_diffs.json', { schema_version: 2, transactions: [gasTransaction('tx_exist', { amount: 100 })] });
 			const pushRes = gas.handlePushDiff({ transactions: [gasTransaction('tx_exist', { amount: 200 }), gasTransaction('tx_new', { amount: 300 })] });
@@ -659,8 +612,8 @@ describe('gas/Code.gs - Unit Tests', () => {
 		it('comprehensively covers all edge branches in gas/Code.gs', async () => {
 			globalThis.PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', pubKeyBase64);
 
-			// 1. setScriptProp when PropertiesService is defined
-			gas.setScriptProp('branch_test_key', 'branch_test_val');
+			// 1. getScriptProp when PropertiesService is defined
+			globalThis.PropertiesService.getScriptProperties().setProperty('branch_test_key', 'branch_test_val');
 			assert.equal(gas.getScriptProp('branch_test_key'), 'branch_test_val');
 
 			// 2. recoverX edge cases: y >= ED25519_P and quadratic non-residue
@@ -745,11 +698,6 @@ describe('gas/Code.gs - Unit Tests', () => {
 				globalThis.SpreadsheetApp = origSs;
 			}
 
-			// 7. loadJsonFromSheet edge cases
-			assert.deepEqual(gas.loadJsonFromSheet({ getLastRow: () => 0 }, { empty: true }), { empty: true });
-			assert.deepEqual(gas.loadJsonFromSheet({ getLastRow: () => 1, getRange: () => ({ getValues: () => [['   ']] }) }, { blank: true }), { blank: true });
-			assert.deepEqual(gas.loadJsonFromSheet({ getLastRow: () => { throw new Error('sheet err'); } }, { thrown: true }), { thrown: true });
-
 			// 8. saveJsonToSheet without clearContents or getRange
 			gas.saveJsonToSheet({}, { test: 1 });
 
@@ -760,7 +708,6 @@ describe('gas/Code.gs - Unit Tests', () => {
 
 			// 10. Error branches of action handlers
 			assert.equal(gas.handleCloseMonth({}).success, false);
-			assert.equal(gas.handleRetroactiveUpdate({}).success, false);
 			assert.equal(gas.handleUpdateMaster({}).success, false);
 			assert.equal(gas.handlePushDiff({ transactions: 'not_an_array' }).success, false);
 

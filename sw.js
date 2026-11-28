@@ -2,7 +2,7 @@
  * Yoseatsume Kakeibo - Service Worker (Offline Cache Control & Forced Update)
  */
 
-const CACHE_NAME = 'yose-cache-v1.22.1';
+const CACHE_NAME = 'yose-cache-v1.22.2';
 const ASSETS_TO_CACHE = [
 	'./',
 	'./index.html',
@@ -14,6 +14,9 @@ const ASSETS_TO_CACHE = [
 	'./js/db/storage_engine.js',
 	'./js/db/backup_merger.js',
 	'./js/db/backup_replacement.js',
+	'./js/db/business_state.js',
+	'./js/db/sync_store.js',
+	'./js/db/replacement_store.js',
 	'./js/db/yose_db.js',
 	'./js/logic.js',
 	'./js/logic/date_utils.js',
@@ -28,6 +31,9 @@ const ASSETS_TO_CACHE = [
 	'./js/logic/master_sync.js',
 	'./js/logic/sync_changes.js',
 	'./js/logic/master_maintenance.js',
+	'./js/logic/canonical_json.js',
+	'./js/logic/credit_card_settlement.js',
+	'./js/logic/installment_group.js',
 	'./js/logic/data_integrity.js',
 	'./js/logic/category_trend.js',
 	'./js/logic/chart_geometry.js',
@@ -56,8 +62,20 @@ const ASSETS_TO_CACHE = [
 	'./js/ui/tx_input_controller.js',
 	'./js/ui/tag_memo_input.js',
 	'./js/ui/summary_controller.js',
+	'./js/ui/summary_controls.js',
+	'./js/ui/summary_operations.js',
+	'./js/ui/summary_cashflow_view.js',
+	'./js/ui/summary_budget_view.js',
+	'./js/ui/summary_asset_view.js',
+	'./js/ui/summary_breakdowns.js',
 	'./js/ui/master_controller.js',
+	'./js/ui/master_account_form.js',
+	'./js/ui/master_category_forms.js',
+	'./js/ui/master_recurring_form.js',
 	'./js/ui/settings_controller.js',
+	'./js/ui/settings_security_panel.js',
+	'./js/ui/settings_data_panel.js',
+	'./js/ui/settings_app_panel.js',
 	'./js/ui/backup_import_controller.js',
 	'./js/ui/maintenance_controller.js',
 	'./js/ui/master_conflict_controller.js',

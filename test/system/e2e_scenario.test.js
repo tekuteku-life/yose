@@ -246,9 +246,10 @@ describe('System Test - Yoseatsume Kakeibo End-to-End Complete Scenario', () => 
 			status: 'confirmed',
 			is_deleted: false
 		};
-		const retroRes = await syncManager.sendRetroactiveUpdate(retroTx);
-		assert.equal(retroRes.success, true);
-		assert.equal(retroRes.snapshot.monthly_summaries['2026-10'].expense_total, 128000);
+		await db.putTransaction(retroTx);
+		const retroRes = await syncManager.syncPendingDiffs();
+		assert.equal(retroRes.status, 'synced');
+		assert.equal(retroRes.response.snapshot.monthly_summaries['2026-10'].expense_total, 128000);
 
 		// -------------------------------------------------------------
 		// Step 10: Full Backup Export and Restoration Verification
@@ -285,9 +286,6 @@ describe('System Test - Yoseatsume Kakeibo End-to-End Complete Scenario', () => 
 
 		const masterSyncRes = await syncManager.syncMaster();
 		assert.equal(masterSyncRes.status, 'synced');
-
-		const assetSyncRes = await syncManager.sendAction('update_external_assets', { external_assets: extAssets });
-		assert.equal(assetSyncRes.success, true);
 
 		// -------------------------------------------------------------
 		// Step 12: Point Payment Linked Transaction Creation
@@ -359,7 +357,7 @@ describe('System Test - Yoseatsume Kakeibo End-to-End Complete Scenario', () => 
 		assert.equal(gasBudgetSyncRes.status, 'synced');
 
 		// Fetch remote state from GAS and verify annual_budgets and category_budgets integrity
-		const remoteState = await syncManager.fetchRemoteState();
+		const { response: remoteState } = await syncManager.downloadTransactions();
 		assert.ok(remoteState.master_config.annual_budgets['2027']);
 		assert.equal(remoteState.master_config.annual_budgets['2027'].expense_budget, 2000000);
 		assert.equal(remoteState.master_config.annual_budgets['2027'].category_budgets.cat_food, 600000);

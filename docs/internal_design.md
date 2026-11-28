@@ -182,9 +182,9 @@ SyncManagerは同期実行中、最後のエラー/同期時刻、設定再送�
 
 `doGet`は固定の疎通状態だけを返す。`doPost`はJSON解析、action/署名・timestamp検証、script lock取得、時刻/登録鍵再確認、認証台帳確定、業務復旧/操作の順に処理する。公開APIからの鍵登録は禁止し、管理画面に事前設定した公開鍵で要求を検証する（I-4.9）。
 
-既存actionはpush_diff、close_month、retroactive_update、fetch_state、fetch_master、update_master、replace_importおよび互換経路のupdate_external_assetsである。候補全体の不整合は保存前に拒否する。close_monthは予定集合と内容版の承認を照合し、未入力金額を確定しない。遡及更新は元月を保持して移動/削除を扱い、履歴を最新締め月まで再計算する。
+既存actionはpush_diff、close_month、fetch_state、fetch_master、update_master、replace_importである。未使用となったretroactive_updateとupdate_external_assetsは削除し、未知のactionとして拒否する（I-4.11）。候補全体の不整合は保存前に拒否する。close_monthは予定集合と内容版の承認を照合し、未入力金額を確定しない。締め済み月の変更は再締め承認付きのpush_diffで送り、元月を保持して移動/削除を扱い、履歴を最新締め月まで再計算する。
 
-previous_target_monthとreclose_approved_monthsは送信版の再締め用補助情報であり、永続化時に除去しても、push_diff/retroactive_updateの受信時に共通validatorで形式を検証する。previousは既存のYYYY-MM検査、approvedは任意配列/各要素YYYY-MMを適用する。retroのトップレベルpreviousはプロパティの存在でtransactionへ統合し、空文字や0を未指定として黙殺しない。送信batchの補助情報の診断だけを正確なpathで取り出す事前検査と、保存候補全体の既存検査を併用する。正当な承認月を拒否せず、補助情報をサーバーの明細へ永続化しない。
+previous_target_monthとreclose_approved_monthsは送信版の再締め用補助情報であり、永続化時に除去しても、push_diffの受信時に共通validatorで形式を検証する。previousは既存のYYYY-MM検査、approvedは任意配列/各要素YYYY-MMを適用する。送信batchの補助情報の診断だけを正確なpathで取り出す事前検査と、保存候補全体の既存検査を併用する。正当な承認月を拒否せず、補助情報をサーバーの明細へ永続化しない。
 
 <a id="i-4-3"></a>
 ## I-4.3 端末内暗号化
@@ -274,7 +274,7 @@ sequenceDiagram
     C->>C: 三方向調停 / 必要時は利用者確認
     C->>D: 候補検証と原子的受信
     opt 送信すべき共有設定または明細がある
-        C->>G: master更新 / push_diff / retroactive_update
+        C->>G: master更新 / push_diff
         G->>G: 鍵・時刻・整合性 / journal保存
         G-->>C: ACK
         C->>D: 送信版と比較してACK反映
@@ -313,8 +313,8 @@ sequenceDiagram
     U->>U: 再締め承認・変更前集合を確定
     U->>D: 原本比較付きローカル保存
     D-->>U: ローカル保存済み
-    U->>C: 原本月を保持した変更
-    C->>G: retroactive_update
+    U->>C: 背景の未同期送信
+    C->>G: 原本月・再締め承認付きpush_diff
     G->>G: 旧月と新月の履歴更新・以降再集計
     G-->>C: 受理版・snapshot
     C->>D: 版比較付き受信/ACK
@@ -460,7 +460,7 @@ PRFの根拠は[WebAuthn Level 3 PRF extension](https://www.w3.org/TR/webauthn-3
 
 共有validatorでは回収参照の型/安全ID/自己参照/回収役割/確定/正数/二重参照を常に検証する。元が取得済みなら非削除・立替振替・同額・確定・旧settledでないことを検証し、未取得元は過去明細未取得として保持する。旧settledと有効参照の併存を禁止することで、移行元の日時競合時に回収だけを部分受理させない。関連を壊す編集は解除を案内して拒否する。立替金口座以外の支払元/受取先は、口座の有効性・同額・確定状態・立替方向を保つ通常編集を許可する。前後の金融口座を固定する制約は設けず、オフラインの解除→編集→再リンクの最終状態も一括同期可能にする。墓標回収は参照検証/重複/未回収導出から除く。GASにも同じvalidatorを生成埋込する。
 
-閉じ月を跨ぐ解除後編集で関係の途中状態を送らないよう、承認済み過去月と未締め月の差分を単一push_diffバッチで送る。GASは全候補のタイムスタンプ競合/再締め承認を確認し、pending/archives/snapshotを既存runIntegrityMutationで一体検証・保存する。閉じ月変更/移動/削除で影響月以降を再計算する。1件でも関係が不整合になる競合はバッチ全体を拒否し未同期を保持する。旧retroactive_update APIは既存呼出し向けに維持し、新しい同期経路は統一する。
+閉じ月を跨ぐ解除後編集で関係の途中状態を送らないよう、承認済み過去月と未締め月の差分を単一push_diffバッチで送る。GASは全候補のタイムスタンプ競合/再締め承認を確認し、pending/archives/snapshotを既存runIntegrityMutationで一体検証・保存する。閉じ月変更/移動/削除で影響月以降を再計算する。1件でも関係が不整合になる競合はバッチ全体を拒否し未同期を保持する。締め済み月の変更の送信はこのpush_diffに統一し、旧retroactive_updateは削除した（I-4.11）。
 
 ### 設定URLの入力と再描画
 
@@ -644,6 +644,15 @@ MaintenanceControllerは移行開始時のcaptureRenderSessionと操作ownerを�
 
 詳細と計測は[同期性能設計](design/sync_performance.md)に従う。
 
-SyncManagerは同期試行ごとに`sentAfterReceive`を持つ。sendRequestの成功時に、fetch_stateなら偽、fetch_master以外の要求なら真にする。syncBidirectionalInPageは送信段の後に真である場合だけ再受信する。syncSharedMasterは、設定競合の確認を待たずに受信設定を確定した場合だけ、同期試行の`masterReceived`を真にする。再月締めの承認を待った後は偽に戻す。closeMonthは、未同期明細の有無にかかわらずclose_monthの前にsyncMasterBeforeSendを呼ぶ。commitMasterSyncは、内容が同じ設定と同期基点の暗号化済みレコードを書き換えない。`syncMasterBeforeSend`は、`masterReceived`が真で、手元の共有設定が同期基点と一致する場合だけfetch_masterを省く。同期基点は確定時に必ず書かれ、削除されない。単独のpush_diff・月締め前送信・遡及更新の試行では`masterReceived`が偽なので、常に取得する。応答のconflicts・archived_transactions・snapshot・transactionが他端末の設定を参照しても、端末で確定できるようにするためである。syncSharedMasterは、update_masterを送る場合だけ送信前にvalidateRemoteStateを行う。送らない場合は、commitMasterSyncが同じ候補を同じ規則で検証して原子的に確定する。
+SyncManagerは同期試行ごとに`sentAfterReceive`を持つ。sendRequestの成功時に、fetch_stateなら偽、fetch_master以外の要求なら真にする。syncBidirectionalInPageは送信段の後に真である場合だけ再受信する。syncSharedMasterは、設定競合の確認を待たずに受信設定を確定した場合だけ、同期試行の`masterReceived`を真にする。再月締めの承認を待った後は偽に戻す。closeMonthは、未同期明細の有無にかかわらずclose_monthの前にsyncMasterBeforeSendを呼ぶ。commitMasterSyncは、内容が同じ設定と同期基点の暗号化済みレコードを書き換えない。`syncMasterBeforeSend`は、`masterReceived`が真で、手元の共有設定が同期基点と一致する場合だけfetch_masterを省く。同期基点は確定時に必ず書かれ、削除されない。単独のpush_diff・月締めの試行では`masterReceived`が偽なので、常に取得する。応答のconflicts・archived_transactions・snapshotが他端末の設定を参照しても、端末で確定できるようにするためである。syncSharedMasterは、update_masterを送る場合だけ送信前にvalidateRemoteStateを行う。送らない場合は、commitMasterSyncが同じ候補を同じ規則で検証して原子的に確定する。
 
-GASの`handleAction`は1要求の範囲で`withStorageReadCache`を有効にする。キャッシュ対象は、アクティブSpreadsheet、シート参照、シート一覧から得たarchive月、読取本文である。読取は成功時だけ本文を保持する。saveJsonFile・確定記録・旧getOrCreateFileの書込は、書込前に該当本文を破棄する。そのため、journalの読み戻し検証や書込後の読取は実シートを読む。要求外の直接呼出しはキャッシュしない。保存JSONは空白なしで書き、既存の整形済みJSONも読む。`state_version`は`Utilities.computeDigest(SHA_256, 正規JSON, UTF_8)`の十六進である。端末は`computeStateVersion`（WebCrypto SHA-256）で同じ値を算出する。
+GASの`handleAction`は1要求の範囲で`withStorageReadCache`を有効にする。キャッシュ対象は、アクティブSpreadsheet、シート参照、シート一覧から得たarchive月、読取本文である。読取は成功時だけ本文を保持する。saveJsonFileと確定記録の書込は、書込前に該当本文を破棄する。そのため、journalの読み戻し検証や書込後の読取は実シートを読む。要求外の直接呼出しはキャッシュしない。保存JSONは空白なしで書き、既存の整形済みJSONも読む。`state_version`は`Utilities.computeDigest(SHA_256, 正規JSON, UTF_8)`の十六進である。端末は`computeStateVersion`（WebCrypto SHA-256）で同じ値を算出する。
+
+<a id="i-4-11"></a>
+## I-4.11 モジュール構成と委譲
+
+詳細は[モジュール分割設計](design/module_refactoring.md)に従う。
+
+UIコントローラーは状態と公開メソッドを保持し、本体は責務ごとのモジュール関数（第1引数はコントローラー）へ委譲する。モジュール関数から別の処理を呼ぶときは、コントローラーのメソッドを経由する。これにより、インスタンス単位の差し替え、prototype上のメソッドの監視、認証寿命の検査を従来どおり保つ。
+
+YoseDBは継承の連鎖とし、公開の`db.<method>`は変えない。連鎖は、BusinessStateStore（読取・`mutateBusiness`・`encodeTransactions`）→SyncStore（受信候補・同期確定）→ReplacementStore（完全取込と送信待ち）→YoseDB（業務操作）である。GASへ埋め込む共通関数は依存のないモジュールに限り、`scripts/sync_gas_integrity.mjs`が生成ブロックとして同期・検査する。

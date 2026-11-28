@@ -19,7 +19,7 @@ describe('GAS authentication rejects unsafe keys, time values, and durable repla
 		env = new MockGasEnvironment(); env.setupGlobals();
 		originalNow = Date.now; Date.now = () => BASE;
 		keys = await generateEd25519KeyPair(); publicKey = await exportPublicKeyBase64(keys.publicKey);
-		gas.setScriptProp('USER_PUBLIC_KEYS', publicKey);
+		PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', publicKey);
 	});
 	afterEach(() => { Date.now = originalNow; env.teardownGlobals(); });
 	const signed = (action = 'fetch_state', payload = {}, time = Date.now()) => createSignedRequest(action, payload, keys.privateKey, time);
@@ -65,7 +65,7 @@ describe('GAS authentication rejects unsafe keys, time values, and durable repla
 
 	it('identifies the same signed content across different authorized signing keys', async () => {
 		const other = await generateEd25519KeyPair();
-		gas.setScriptProp('USER_PUBLIC_KEYS', JSON.stringify([publicKey, await exportPublicKeyBase64(other.publicKey)]));
+		PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', JSON.stringify([publicKey, await exportPublicKeyBase64(other.publicKey)]));
 		const first = await signed(), second = await createSignedRequest(first.action, first.payload, other.privateKey, first.timestamp);
 		assert.notEqual(first.signature, second.signature);
 		assert.equal(send(first).success, true); assert.equal(send(second).success, false);
@@ -143,7 +143,8 @@ describe('GAS authentication rejects unsafe keys, time values, and durable repla
 			if (fault === 'no-lock') delete globalThis.LockService;
 			if (fault === 'lock-busy') globalThis.LockService.getScriptLock = () => ({ tryLock: () => false, releaseLock: () => {} });
 			if (fault === 'lock-throw') globalThis.LockService.getScriptLock = () => { throw new Error('lock failure'); };
-			const request = await signed('update_external_assets', { external_assets: [] });
+			// A dispatched master update would rewrite master_config, so an unchanged sheet proves rejection before dispatch.
+			const request = await signed('update_master', { master_config: { schema_version: 2, accounts: [] }, base_version: gas.canonicalJsonStringify(gas.handleAction('fetch_master', {}).master_config) });
 			assert.equal(send(request).success, false);
 			assert.deepEqual(env.spreadsheet.getSheetByName('master_config').rows, before);
 			assert.equal(env.spreadsheet.getSheetByName('summary_snapshot'), null);
@@ -238,7 +239,7 @@ describe('GAS authentication rejects unsafe keys, time values, and durable repla
 		globalThis.LockService.getScriptLock = () => ({ tryLock: () => { Date.now = () => BASE + WINDOW + 1; return true; }, releaseLock: () => {} });
 		assert.equal(send(await signed()).success, false); assert.deepEqual(receipts(), {});
 		Date.now = () => BASE;
-		globalThis.LockService.getScriptLock = () => ({ tryLock: () => { gas.setScriptProp('USER_PUBLIC_KEYS', 'revoked'); return true; }, releaseLock: () => {} });
+		globalThis.LockService.getScriptLock = () => ({ tryLock: () => { PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', 'revoked'); return true; }, releaseLock: () => {} });
 		assert.equal(send(await signed()).success, false); assert.deepEqual(receipts(), {});
 	});
 
@@ -256,15 +257,15 @@ describe('GAS authentication rejects unsafe keys, time values, and durable repla
 		const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 		const alias = publicKey.slice(0, -2) + alphabet[alphabet.indexOf(publicKey.at(-2)) + 1] + '=';
 		assert.deepEqual(Buffer.from(alias, 'base64'), Buffer.from(publicKey, 'base64'));
-		gas.setScriptProp('USER_PUBLIC_KEYS', JSON.stringify([alias]));
+		PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', JSON.stringify([alias]));
 		const request = await signed(); assert.equal(send(request).success, false); assert.deepEqual(receipts(), {});
-		gas.setScriptProp('USER_PUBLIC_KEYS', JSON.stringify(['not-base64', Buffer.from(identity()).toString('base64'), alias, publicKey]));
+		PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', JSON.stringify(['not-base64', Buffer.from(identity()).toString('base64'), alias, publicKey]));
 		assert.equal(send(request).success, true);
 		assert.equal(send({ action: 'fetch_state', timestamp: BASE + 1, payload: {}, signature: Buffer.from(weakSignature()).toString('base64') }).success, false);
 	});
 
 	it('rejects identity-key forgery through doPost without changing business state', () => {
-		gas.setScriptProp('USER_PUBLIC_KEYS', Buffer.from(identity()).toString('base64'));
+		PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', Buffer.from(identity()).toString('base64'));
 		const request = { action: 'fetch_state', timestamp: BASE, payload: {}, signature: Buffer.from(weakSignature()).toString('base64') };
 		assert.equal(send(request).success, false); assert.deepEqual(receipts(), {});
 	});
@@ -273,14 +274,14 @@ describe('GAS authentication rejects unsafe keys, time values, and durable repla
 		const p = (1n << 255n) - 19n;
 		for (const y of [0n, 1n, p - 1n, p]) {
 			const point = littleEndian(y);
-			assert.equal(gas.isValidEd25519PublicKey(point), false);
-			point[31] |= 128; assert.equal(gas.isValidEd25519PublicKey(point), false);
+			assert.equal((gas.decodePrimeOrderPoint(point, true) !== null), false);
+			point[31] |= 128; assert.equal((gas.decodePrimeOrderPoint(point, true) !== null), false);
 		}
 		const valid = new Uint8Array(Buffer.from(publicKey, 'base64'));
-		assert.equal(gas.isValidEd25519PublicKey(valid), true);
+		assert.equal((gas.decodePrimeOrderPoint(valid, true) !== null), true);
 		const sign = valid[31] & 128; valid[31] &= 127;
 		const mixed = littleEndian(p - gas.bytesToBigIntLE(valid)); mixed[31] |= sign ^ 128;
-		assert.equal(gas.isValidEd25519PublicKey(mixed), false);
+		assert.equal((gas.decodePrimeOrderPoint(mixed, true) !== null), false);
 		assert.equal(gas.recoverX(1n, 1n), null);
 	});
 

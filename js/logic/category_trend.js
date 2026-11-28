@@ -38,6 +38,20 @@ function incomeBuckets(transactions, snapshot, { granularity, year, actualAxis, 
 	const ensure = label => { if (!monthly.has(label)) monthly.set(label, { label, values: new Map() }); return monthly.get(label); };
 	if (granularity !== 'yearly') for (let m = 1; m <= 12; m++) ensure(`${year}-${String(m).padStart(2, '0')}`);
 	const add = (bucket, id, amount) => bucket.values.set(id, (bucket.values.get(id) || 0) + amount);
+	// Confirmed income grouped by month once, in transaction order, instead of filtering all rows per summary month.
+	let confirmedIncome = null;
+	const confirmedIncomeOf = month => {
+		if (!confirmedIncome) {
+			confirmedIncome = new Map();
+			for (const tx of transactions) {
+				if (tx.type !== 'income' || tx.status !== 'confirmed' || tx.amount_pending) continue;
+				const key = tx.target_month || tx.date?.slice(0, 7);
+				if (!confirmedIncome.has(key)) confirmedIncome.set(key, []);
+				confirmedIncome.get(key).push(tx);
+			}
+		}
+		return confirmedIncome.get(month) || [];
+	};
 	for (const tx of transactions) {
 		const month = tx.target_month || tx.date?.slice(0, 7);
 		if (!month || (granularity !== 'yearly' && !month.startsWith(`${year}-`))) continue;
@@ -50,7 +64,7 @@ function incomeBuckets(transactions, snapshot, { granularity, year, actualAxis, 
 		const bucket = ensure(month), map = summary[actualAxis ? 'by_actual_income_category' : 'by_income_category'];
 		if (map) { for (const [id, item] of Object.entries(map)) add(bucket, id, item.total); continue; }
 		const total = Number(summary.income_total ?? summary.income_confirmed ?? summary.total_income ?? 0);
-		const original = transactions.filter(tx => tx.type === 'income' && tx.status === 'confirmed' && !tx.amount_pending && (tx.target_month || tx.date?.slice(0, 7)) === month);
+		const original = confirmedIncomeOf(month);
 		if (historyOptions.archiveMonths?.includes(month) && original.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0) === total) {
 			for (const tx of original) add(bucket, (actualAxis ? tx.actual_category_id : null) || tx.category_id || 'cat_unclassified', Number(tx.amount) || 0);
 		} else if (total) bucket.unknown = total;

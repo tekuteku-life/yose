@@ -38,7 +38,7 @@ it('sends linked goals and closed income maps through real signatures into anoth
 		await db.putTransaction(transaction('salary',{type:'income',category_id:'cat_income_main',actual_category_id:'cat_income_main',amount:1000}));
 		await sync.syncPendingDiffs();assert.equal((await sync.closeMonth('2026-10')).success,true);
 		const copy=new YoseDB();await copy.init();copy.setEncryptionKey(await generateDatabaseMasterKey());
-		const receiver=new SyncManager({db:copy,privateKey:keys.privateKey,gasUrl:'https://gas.test',customFetch:fetch});await receiver.fetchRemoteState();
+		const receiver=new SyncManager({db:copy,privateKey:keys.privateKey,gasUrl:'https://gas.test',customFetch:fetch});await receiver.downloadTransactions();
 		assert.equal((await copy.getAnnualBudget('2026')).goal_basis,'rate');assert.equal((await copy.getAnnualBudget('2026')).savings_target_rate,20);
 		const snapshot=await copy.getSnapshot();assert.equal(snapshot.monthly_summaries['2026-10'].by_actual_income_category.cat_income_main.total,1000);
 		const exported=await copy.exportFullData();

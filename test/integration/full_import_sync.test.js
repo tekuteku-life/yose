@@ -300,9 +300,7 @@ describe('complete import runs before every ordinary sync path', () => {
 		['master', sync => sync.syncMaster()],
 		['pending diffs', sync => sync.syncPendingDiffs()],
 		['bidirectional', sync => sync.syncBidirectional()],
-		['remote fetch', sync => sync.fetchRemoteState()],
-		['month close', sync => sync.closeMonth('2026-10')],
-		['retroactive edit', sync => sync.sendRetroactiveUpdate(transaction('retro'))]
+		['month close', sync => sync.closeMonth('2026-10')]
 	]) {
 		it(`flushes replacement before ${name}`, async () => {
 			const fixture = createPendingSync();
@@ -409,7 +407,6 @@ describe('complete import real encrypted DB and signed GAS synchronization', () 
 		let approvals = 0;
 		await sync.syncBidirectional({ approveReclose: async () => { approvals++; return false; } });
 		assert.equal(approvals, 0);
-		assert.equal(actions.includes('retroactive_update'), false);
 		assert.equal(actions.includes('push_diff'), false);
 		assert.equal(actions.includes('close_month'), false);
 		assert.deepEqual((await db.getSnapshot()).account_balances, originalSnapshot.account_balances);

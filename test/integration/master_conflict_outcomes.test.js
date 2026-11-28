@@ -80,13 +80,11 @@ describe('master conflict outcomes and partial synchronization', () => {
 		assert.equal((await db.getMasterConfig()).accounts[0].name, '再受信の手元');
 		assert.equal(state.master.accounts[0].name, '再受信の別端末'); assert.equal(sync.lastError, null);
 	});
-	for (const method of ['syncMaster', 'fetchRemoteState']) {
-		it(`reports a pending conflict from ${method} without a failure state`, async () => {
-			const { sync } = await fixture();
-			assert.equal((await sync[method]()).status, 'master_conflict');
-			assert.equal(sync.lastError, null); assert.deepEqual(sync.masterConflictPaths, ['accounts.wallet.name']);
-		});
-	}
+	it('reports a pending conflict from syncMaster without a failure state', async () => {
+		const { sync } = await fixture();
+		assert.equal((await sync.syncMaster()).status, 'master_conflict');
+		assert.equal(sync.lastError, null); assert.deepEqual(sync.masterConflictPaths, ['accounts.wallet.name']);
+	});
 });
 
 

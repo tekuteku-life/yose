@@ -197,8 +197,9 @@ describe('Integration - Client & GAS Sync Flow', () => {
 			is_deleted: false
 		};
 
-		const retroRes = await syncManager.sendRetroactiveUpdate(retroTx);
-		assert.equal(retroRes.success, true);
+		await db.putTransaction(retroTx);
+		const retroRes = await syncManager.syncPendingDiffs();
+		assert.equal(retroRes.status, 'synced');
 
 		// Verify local snapshot was updated with cascaded recalculation:
 		// Initial 1,000,000 + (200k - 30k) - 50k = 1,120,000
@@ -313,11 +314,11 @@ describe('Integration - Client & GAS Sync Flow', () => {
 		assert.equal((await db.getTransaction(initial.id)).sync_status, 'synced');
 	});
 
-	for (const route of ['open', 'retroactive_update']) {
+	for (const route of ['open', 'closed_month_move']) {
 		it(`does not acknowledge a concurrently edited version while ${route} is in flight`, async () => {
 			assert.equal(gas.handleUpdateMaster({ master_config: await db.getMasterConfig(), base_version: JSON.stringify({ schema_version: 2 }) }).success, true);
 			gas.saveJsonFile('summary_snapshot.json', await db.getSnapshot());
-			const sent = { id: 'concurrent', date: '2026-10-20', target_month: '2026-10', type: 'expense', account_id: 'acc_bank_main', amount: 100, status: 'confirmed', sync_status: 'unsynced', updated_at: '2026-10-20T00:00:00Z', ...(route === 'retroactive_update' ? { previous_target_month: '2026-09', reclose_approved_months: ['2026-09'] } : {}) };
+			const sent = { id: 'concurrent', date: '2026-10-20', target_month: '2026-10', type: 'expense', account_id: 'acc_bank_main', amount: 100, status: 'confirmed', sync_status: 'unsynced', updated_at: '2026-10-20T00:00:00Z', ...(route === 'closed_month_move' ? { previous_target_month: '2026-09', reclose_approved_months: ['2026-09'] } : {}) };
 			await db.putTransaction(sent);
 			let release;
 			let started;
@@ -333,7 +334,7 @@ describe('Integration - Client & GAS Sync Flow', () => {
 			};
 			const sending = syncManager.syncPendingDiffs();
 			await requestStarted;
-			const latest = { ...await db.getTransaction(sent.id), amount: 222, ...(route === 'retroactive_update' ? { target_month: '2026-11', date: '2026-11-20' } : {}) };
+			const latest = { ...await db.getTransaction(sent.id), amount: 222, ...(route === 'closed_month_move' ? { target_month: '2026-11', date: '2026-11-20' } : {}) };
 			// Deliberately keep updated_at identical to exercise two edits within one clock tick.
 			await db.putTransaction(latest);
 			release();
@@ -341,7 +342,7 @@ describe('Integration - Client & GAS Sync Flow', () => {
 			const remaining = await db.getTransaction(sent.id);
 			assert.equal(remaining.amount, 222);
 			assert.equal(remaining.sync_status, 'unsynced');
-			if (route === 'retroactive_update') assert.equal(remaining.previous_target_month, '2026-09');
+			if (route === 'closed_month_move') assert.equal(remaining.previous_target_month, '2026-09');
 			syncManager.fetch = fetch;
 			await syncManager.syncPendingDiffs();
 			assert.equal((await db.getTransaction(sent.id)).sync_status, 'synced');

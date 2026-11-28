@@ -323,16 +323,15 @@ GAS Web AppはGoogleログイン不要のANYONE_ANONYMOUS、実行主体USER_DEP
 <span id="e-4-api"></span>
 ### E-4.API 操作別の要求・応答
 
-全POSTで署名・時刻検証を共通に行い、拒否・処理失敗はsuccess:falseとerrorで示す。通信成功でもupdate_masterのmaster_conflict:true、retroactive_updateのconflict:true、push_diffのconflictsは業務上の競合であり、単純な保存成功として扱わない。公開鍵未登録時に許されるPOSTの例外はない。内部の保存・ACK・三方向比較手順は内部設計を正とする。
+全POSTで署名・時刻検証を共通に行い、拒否・処理失敗はsuccess:falseとerrorで示す。通信成功でもupdate_masterのmaster_conflict:true、push_diffのconflictsは業務上の競合であり、単純な保存成功として扱わない。公開鍵未登録時に許されるPOSTの例外はない。内部の保存・ACK・三方向比較手順は内部設計を正とする。
 
 | action | 入力契約 | 成功時の観測可能な結果 |
 |---|---|---|
 | fetch_state | 署名済み取得要求 | master_config、snapshot、pending_diffs、archived_transactions、archive_months、state_versionを返す。state_versionは前記5項目の正規JSONのSHA-256（64桁の小文字十六進）であり、状態本文を重ねて返さない |
 | fetch_master | 署名済み取得要求 | 共有master_configを返す。明細全アーカイブを転送しない |
-| push_diff | transactions | 未締め明細の統合、snapshotを返す。締め済みへの未承認到達は拒否する |
+| push_diff | transactions（締め済み月は任意previous_target_month・再締め承認付き） | 明細を統合し、締め月の変更では後続集計を更新してsnapshotを返す。締め済みへの未承認到達は拒否し、競合版は上書きしない |
 | update_master | master_configとbase_version | 共有設定を版比較して保存し、競合時はmaster_conflictと現行master_configを返す |
 | close_month | target_month、承認したapproved_planned | 承認集合と版が一致した月を締め、snapshotを返す |
-| retroactive_update | transaction、任意previous_target_month、再締め承認 | 締め月変更と後続集計を更新し、競合版は上書きしない |
 | replace_import | import_id・data内の種別/固定内容・base_version（取得したstate_version） | 対象種別を置換しimport_id/imported_atと受理データを返す。同一ID再送は結果回収、異内容/基点競合は拒否する |
 
 

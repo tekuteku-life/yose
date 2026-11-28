@@ -146,18 +146,6 @@ describe('R/E/I-4.10 synchronization sends only the requests that can change the
 			assert.equal((await db.getTransaction('other_device_closed')).category_id, 'cat_other_device');
 		});
 
-		it('commits a retroactive conflict that uses a category added on another device', async () => {
-			await settle();
-			const original = await db.putTransaction(transaction('retro_shared', { updated_at: '2026-10-21T00:00:00Z' }));
-			addServerCategory();
-			// Newer than the locally re-stamped edit, so the server keeps its row and returns it as the conflict.
-			gas.saveJsonFile('pending_diffs.json', { schema_version: 2, transactions: [usesOther('retro_shared', { updated_at: '2099-01-01T00:00:00Z' })] });
-			await sync.sendRetroactiveUpdate({ ...original, amount: 321 });
-			assert.deepEqual(actions, ['fetch_master', 'retroactive_update']);
-			assert.equal((await db.getTransaction('retro_shared')).category_id, 'cat_other_device');
-			assert.equal(await hasOtherCategory(), true);
-		});
-
 		it('relies on the settings received earlier in the same bidirectional attempt', async () => {
 			await settle();
 			addServerCategory();
@@ -186,7 +174,7 @@ describe('R/E/I-4.10 synchronization sends only the requests that can change the
 			await db.putTransaction(transaction('local_aug', { date: '2026-08-20', target_month: '2026-08' }));
 			const result = await sync.syncBidirectional({ approveReclose: async () => {
 				addServerCategory();
-				assert.equal(gas.handleAction('retroactive_update', { transaction: usesOther('other_aug', { date: '2026-08-12', target_month: '2026-08', reclose_approved_months: ['2026-08'] }) }).success, true);
+				assert.equal(gas.handleAction('push_diff', { transactions: [usesOther('other_aug', { date: '2026-08-12', target_month: '2026-08', reclose_approved_months: ['2026-08'] })] }).success, true);
 				return true;
 			} });
 			assert.equal(result.status, 'synced', result.error);

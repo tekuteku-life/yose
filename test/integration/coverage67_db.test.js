@@ -177,4 +177,12 @@ describe('review67 repository validation and old record metadata', () => {
 		const db = await fixture(); await db.mutateMasterConfig(config => { delete config.holidays; }); await db.putTransaction(transaction('zero-card67', { account_id: 'acc_card_a', date: '2026-09-01', target_month: '2026-09', amount: 0 })); const before = await raw(db);
 		assert.deepEqual(await db.processCreditCardAutoSettlements('2026-10-29'), []); assert.deepEqual(await raw(db), before); assert.deepEqual((await db.getTransactions()).map(row => [row.id, row.amount]), [['zero-card67', 0]]);
 	});
+	it('does not recreate an auto settlement that the user deleted', async () => {
+		const db = await fixture(); await db.putTransaction(transaction('card-spend67', { account_id: 'acc_card_a', date: '2026-09-01', target_month: '2026-09', amount: 500 }));
+		const [settlement] = await db.processCreditCardAutoSettlements('2026-10-29');
+		assert.equal(settlement.amount, 500); await db.deleteTransaction(settlement.id);
+		const before = await raw(db);
+		assert.deepEqual(await db.processCreditCardAutoSettlements('2026-10-29'), []); assert.deepEqual(await raw(db), before);
+		assert.equal((await db.getTransaction(settlement.id)).is_deleted, true);
+	});
 });

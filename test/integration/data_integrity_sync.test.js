@@ -44,7 +44,7 @@ describe('Atomic integrity validation across synchronization boundaries', () => 
 			assert.deepEqual(await rawState(db), before);
 		});
 	}
-	for (const entry of ['downloadTransactions', 'fetchRemoteState']) {
+	for (const entry of ['downloadTransactions']) {
 		it(`keeps all stores unchanged on invalid state through ${entry}`, async () => {
 			const { db, sync, remote } = await fixture();
 			remote.master_config.accounts[0].name = 'valid remote master';
@@ -93,32 +93,30 @@ describe('Atomic integrity validation across synchronization boundaries', () => 
 		assert.equal((await sync.syncBidirectional({ approveMasterConflict: async () => false })).status, 'master_conflict_cancelled');
 		assert.deepEqual(await rawState(db), before);
 	});
-	for (const entry of ['syncPendingDiffs', 'closeMonth', 'sendRetroactiveUpdate']) {
+	for (const entry of ['syncPendingDiffs', 'closeMonth']) {
 	it(`uploads a new master before transactions through ${entry}`, async () => {
 		const { db, sync, remote, actions } = await fixture();
 		const config = await db.getMasterConfig();
 		config.categories.push({ id: 'new-category', name: 'new', type: 'expense', subcategories: [] });
 		await db.saveMasterConfig(config);
 		const row = transaction('new-reference', { category_id: 'new-category', actual_category_id: 'new-category' });
-		if (entry !== 'sendRetroactiveUpdate') await db.putTransaction(row);
+		await db.putTransaction(row);
 		if (entry === 'closeMonth') await sync.closeMonth('2026-10');
-		else if (entry === 'sendRetroactiveUpdate') await sync.sendRetroactiveUpdate(row);
 		else await sync.syncPendingDiffs();
 		assert.ok(actions.indexOf('update_master') >= 0);
-		const writeAction = entry === 'sendRetroactiveUpdate' ? 'retroactive_update' : 'push_diff';
-		assert.ok(actions.indexOf('update_master') < actions.indexOf(writeAction));
+		assert.ok(actions.indexOf('update_master') < actions.indexOf('push_diff'));
 		assert.ok(remote.master_config.categories.some(category => category.id === 'new-category'));
-		if (entry !== 'sendRetroactiveUpdate') assert.equal(remote.pending_diffs[0].id, 'new-reference');
+		assert.equal(remote.pending_diffs[0].id, 'new-reference');
 	});
 	}
-	for (const entry of ['syncPendingDiffs', 'closeMonth', 'sendRetroactiveUpdate']) {
+	for (const entry of ['syncPendingDiffs', 'closeMonth']) {
 		for (const defect of ['invalid snapshot', 'private key change']) {
 			it(`preserves the entire response candidate for ${entry} on ${defect}`, async () => {
 				const { db, sync, remote } = await fixture();
 				const row = transaction('response-boundary');
-				if (entry !== 'sendRetroactiveUpdate') await db.putTransaction(row);
+				await db.putTransaction(row);
 				const fetch = sync.fetch;
-				const responseAction = entry === 'closeMonth' ? 'close_month' : entry === 'sendRetroactiveUpdate' ? 'retroactive_update' : 'push_diff';
+				const responseAction = entry === 'closeMonth' ? 'close_month' : 'push_diff';
 				let beforeResponse = null, armed = false, injected = false;
 				sync.fetch = async (...args) => {
 					const result = await fetch(...args), request = JSON.parse(args[1].body);
@@ -138,7 +136,7 @@ describe('Atomic integrity validation across synchronization boundaries', () => 
 					if (armed && defect === 'private key change' && !injected) { injected = true; sync.setPrivateKey((await generateEd25519KeyPair()).privateKey); }
 					return encrypt(...args);
 				};
-				const operation = () => entry === 'closeMonth' ? sync.closeMonth('2026-10') : entry === 'sendRetroactiveUpdate' ? sync.sendRetroactiveUpdate(row) : sync.syncPendingDiffs();
+				const operation = () => entry === 'closeMonth' ? sync.closeMonth('2026-10') : sync.syncPendingDiffs();
 				await assert.rejects(operation, defect === 'private key change' ? /認証|ロック|鍵|session/i : /整合|残高|数値|number/i);
 				assert.ok(beforeResponse); assert.deepEqual(await rawState(db), beforeResponse);
 				if (defect === 'private key change') assert.equal(injected, true);

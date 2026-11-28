@@ -23,7 +23,7 @@ async function setup() {
 async function raw(db) { return { business: await db.captureImportState(), settings: await db.getAllRaw('settings') }; }
 
 describe('originating epoch survives nested synchronization and the first database read', () => {
-	for (const entry of ['syncMaster', 'syncBidirectional', 'syncPendingDiffs', 'fetchRemoteState', 'closeMonth', 'sendRetroactiveUpdate']) it(`rejects ${entry} after a same-key generation change while its signed request is held`, { timeout: 15000 }, async () => {
+	for (const entry of ['syncMaster', 'syncBidirectional', 'syncPendingDiffs', 'closeMonth']) it(`rejects ${entry} after a same-key generation change while its signed request is held`, { timeout: 15000 }, async () => {
 		const db = await setup(), keys = await generateEd25519KeyPair(), entered = deferred(), release = deferred(), requests = [];
 		const remote = { master_config: sharedMasterConfig(await db.getMasterConfig()), snapshot: await db.getSnapshot(), pending_diffs: [], archived_transactions: [], archive_months: [] };
 		remote.master_config.accounts[0].name = 'must not commit from expired request'; let held = false;
@@ -33,7 +33,7 @@ describe('originating epoch survives nested synchronization and the first databa
 			if (!held) { held = true; entered.resolve(); await release.promise; }
 			return { ok: true, text: async () => JSON.stringify(response) };
 		} });
-		const args = entry === 'closeMonth' ? ['2026-10'] : entry === 'sendRetroactiveUpdate' ? [await db.getTransaction('local')] : [];
+		const args = entry === 'closeMonth' ? ['2026-10'] : [];
 		const running = sync[entry](...args).then(value => ({ value }), error => ({ error })); let before, sent, outcome;
 		try {
 			await progress(entered.promise, 'the signed request must start before epoch invalidation'); before = await raw(db); sent = requests.length;

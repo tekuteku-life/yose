@@ -35,3 +35,14 @@ it('keeps a real income category named like the unknown series distinct', () => 
 	const data=buildCategoryTrend([transaction('real',{type:'income',category_id:'income_unknown',actual_category_id:'income_unknown',amount:50})], {monthly_summaries:{'2026-09':{income_total:100}}}, {categories:[{id:'income_unknown',name:'収入内訳未取得',type:'income'}]}, {type:'income',year:'2026'});
 	assert.equal(data.series.length,2);assert.equal(data.series.find(r=>r.id===null).values[8],100);assert.equal(data.series.find(r=>r.id==='income_unknown').values[9],50);
 });
+
+it('splits a legacy archived month with several confirmed incomes and adds nothing for a zero-income month', () => {
+	const tx = [
+		transaction('salary_sep', { type: 'income', category_id: 'salary', actual_category_id: 'salary', amount: 60, date: '2026-09-25', target_month: '2026-09' }),
+		transaction('bonus_sep', { type: 'income', category_id: 'bonus', actual_category_id: 'bonus', amount: 40, date: '2026-09-28', target_month: '2026-09' })
+	];
+	const trend = build(tx, { monthly_summaries: { '2026-08': { income_total: 0 }, '2026-09': { income_total: 100 } } }, { historyOptions: { archiveMonths: ['2026-09'] } });
+	assert.equal(trend.series.find(row => row.id === 'salary').values[8], 60);
+	assert.equal(trend.series.find(row => row.id === 'bonus').values[8], 40);
+	assert.equal(trend.series.some(row => row.kind === 'unknown'), false, 'a zero total without income maps is not an unknown amount');
+});

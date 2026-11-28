@@ -10,7 +10,7 @@ it('keeps signed monthly close usable with cache unavailable while replay and ta
 	const env = new MockGasEnvironment(); env.setupGlobals();
 	try {
 		delete globalThis.CacheService;
-		const keys = await generateEd25519KeyPair(); gas.setScriptProp('USER_PUBLIC_KEYS', await exportPublicKeyBase64(keys.publicKey));
+		const keys = await generateEd25519KeyPair(); PropertiesService.getScriptProperties().setProperty('USER_PUBLIC_KEYS', await exportPublicKeyBase64(keys.publicKey));
 		gas.saveJsonFile('master_config.json', structuredClone(DEFAULT_MASTER_CONFIG));
 		gas.saveJsonFile('summary_snapshot.json', structuredClone(DEFAULT_SUMMARY_SNAPSHOT));
 		const tx = transaction('auth_scenario', { amount: 500 });

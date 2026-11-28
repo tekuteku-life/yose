@@ -206,7 +206,7 @@ describe('js/sync.js - Unit Tests', () => {
 		});
 	});
 
-	describe('closeMonth & retroactiveUpdate & fetchRemoteState', () => {
+	describe('closeMonth & downloadTransactions', () => {
 		it('closeMonth syncs pending first and closes month', async () => {
 			const actions = [];
 			const mockFetch = async (url, options) => {
@@ -237,38 +237,7 @@ describe('js/sync.js - Unit Tests', () => {
 			assert.equal(snap.last_closed_month, '2026-10');
 		});
 
-		it('sendRetroactiveUpdate saves transaction and updates cascaded snapshot', async () => {
-			const mockFetch = async (_url, options) => {
-				const master = await masterResponse(db, JSON.parse(options.body)); if (master) return master;
-				return { ok: true, text: async () => JSON.stringify({ success: true, snapshot: { last_closed_month: '2026-10', account_balances: { acc_wallet: 8000 } } }) };
-			};
-
-			const sync = new SyncManager({
-				db,
-				privateKey: keyPair.privateKey,
-				gasUrl: 'http://gas.test',
-				customFetch: mockFetch
-			});
-
-			const retroTx = {
-				...transaction('tx_retro'),
-				id: 'tx_retro',
-				target_month: '2026-09',
-				amount: 2000,
-				is_deleted: false
-			};
-
-			const res = await sync.sendRetroactiveUpdate(retroTx);
-			assert.equal(res.success, true);
-
-			const savedTx = await db.getTransaction('tx_retro');
-			assert.equal(savedTx.sync_status, 'synced');
-
-			const savedSnap = await db.getSnapshot();
-			assert.equal(savedSnap.account_balances.acc_wallet, 8000);
-		});
-
-		it('fetchRemoteState updates master config, snapshot and pending diffs', async () => {
+		it('downloadTransactions updates master config, snapshot and pending diffs', async () => {
 			await db.mutateMasterConfig(config => { config.point_payment_defaults = null; });
 			const mockFetch = async () => ({
 				ok: true,
@@ -287,8 +256,8 @@ describe('js/sync.js - Unit Tests', () => {
 				customFetch: mockFetch
 			});
 
-			const res = await sync.fetchRemoteState();
-			assert.equal(res.success, true);
+			const res = await sync.downloadTransactions();
+			assert.equal(res.response.success, true);
 
 			const cfg = await db.getMasterConfig();
 			assert.equal(cfg.accounts[0].id, 'acc_remote');
@@ -371,7 +340,7 @@ describe('js/sync.js - Unit Tests', () => {
 			delete globalThis.document;
 		});
 
-		it('tests sendAction alias and error paths for closeMonth, retroactiveUpdate, and missing fetch', async () => {
+		it('tests sendRequest and error paths for closeMonth and missing fetch', async () => {
 			const mockFetch = async () => ({
 				ok: true,
 				text: async () => JSON.stringify({ success: true })
@@ -383,7 +352,7 @@ describe('js/sync.js - Unit Tests', () => {
 				customFetch: mockFetch
 			});
 
-			const res = await sync.sendAction('fetch_state', {});
+			const res = await sync.sendRequest('fetch_state', {});
 			assert.equal(res.success, true);
 
 			// Missing fetch error
@@ -397,13 +366,6 @@ describe('js/sync.js - Unit Tests', () => {
 			sync.fetch = async () => { throw new Error('Network timeout'); };
 			await assert.rejects(
 				async () => sync.closeMonth('2026-10'),
-				/Network timeout/
-			);
-			assert.equal(sync.lastError, 'Network timeout');
-
-			// retroactiveUpdate error path
-			await assert.rejects(
-				async () => sync.sendRetroactiveUpdate(transaction('tx_fail', { target_month: '2026-09' })),
 				/Network timeout/
 			);
 			assert.equal(sync.lastError, 'Network timeout');
@@ -430,14 +392,6 @@ describe('js/sync.js - Unit Tests', () => {
 
 			await assert.rejects(
 				async () => sync.closeMonth('2026-10'),
-				/Another sync operation is in progress/
-			);
-			await assert.rejects(
-				async () => sync.sendRetroactiveUpdate({ id: 't' }),
-				/Another sync operation is in progress/
-			);
-			await assert.rejects(
-				async () => sync.fetchRemoteState(),
 				/Another sync operation is in progress/
 			);
 			sync.isSyncing = false;
