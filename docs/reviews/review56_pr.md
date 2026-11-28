@@ -53,4 +53,4 @@ feat(app): データ情報・明細一括編集・税と控除の概算・投資
 
 [review56](review56.md)、取得原価・家計簿集計の是正は[review57](review57.md)を参照する。auth_reviewは原子的保存/認証、coverage_ui_reviewはUI/税/メタ情報、settlement_reviewは投資/取込/同期を独立レビューした。各担当が機能差分をPASS/承認した。全体数値ゲートは未達であり、総合Grade A+・マージ可とはしない。実GAS配布先・実Chart.js配信・実機での確認はローカルの模擬GAS/CDPとは別である。
 
-税・控除タブ、実計算、確認取消/原本比較の追加レビューは[review58](review58.md)と[計算設計](../furusato_calculation.md)に記録する。
+税・控除タブ、実計算、確認取消/原本比較の追加レビューは[review58](review58.md)と[計算設計](../design/furusato_calculation.md)に記録する。
