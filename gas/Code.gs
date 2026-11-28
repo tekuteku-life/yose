@@ -232,15 +232,70 @@ function safeSheetName(fileName) {
 	return name.substring(0, 100);
 }
 
+// Sheet handles and stored text read during one handleAction call. A write drops the cached text of
+// its sheet before writing, so read-back verification and later reads go to the sheet itself.
+let storageReadCache = null;
+
+function withStorageReadCache(callback) {
+	if (storageReadCache) return callback();
+	storageReadCache = { spreadsheet: undefined, sheets: new Map(), texts: new Map(), archiveMonths: null };
+	try { return callback(); } finally { storageReadCache = null; }
+}
+
 function getStorageSpreadsheet() {
+	if (storageReadCache && storageReadCache.spreadsheet !== undefined) return storageReadCache.spreadsheet;
+	let spreadsheet = null;
 	if (typeof SpreadsheetApp !== 'undefined') {
 		// Container-bound Google Sheet (100% block-free via @OnlyCurrentDoc)
-		try {
-			const active = SpreadsheetApp.getActiveSpreadsheet();
-			if (active) return active;
-		} catch (e) {}
+		try { spreadsheet = SpreadsheetApp.getActiveSpreadsheet() || null; } catch (e) {}
 	}
-	return null;
+	if (storageReadCache) storageReadCache.spreadsheet = spreadsheet;
+	return spreadsheet;
+}
+
+function getStorageSheet(sheetName) {
+	const cache = storageReadCache;
+	if (cache?.sheets.has(sheetName)) return cache.sheets.get(sheetName);
+	const sheet = getStorageSpreadsheet()?.getSheetByName(sheetName) || null;
+	if (cache) cache.sheets.set(sheetName, sheet);
+	return sheet;
+}
+
+function insertStorageSheet(sheetName) {
+	const sheet = getStorageSpreadsheet().insertSheet(sheetName);
+	const cache = storageReadCache;
+	if (cache) {
+		cache.sheets.set(sheetName, sheet);
+		if (cache.archiveMonths && /^arch_\d{4}-\d{2}$/.test(sheetName)) cache.archiveMonths.add(sheetName.slice(5));
+	}
+	return sheet;
+}
+
+function readSheetText(sheet, sheetName) {
+	const cache = storageReadCache;
+	if (cache?.texts.has(sheetName)) return cache.texts.get(sheetName);
+	const rows = sheet.getLastRow();
+	const text = rows ? sheet.getRange(1, 1, rows, 1).getValues().map(row => row[0]).join('') : '';
+	if (cache) cache.texts.set(sheetName, text);
+	return text;
+}
+
+function forgetSheetText(sheetName) {
+	storageReadCache?.texts.delete(sheetName);
+}
+
+function listArchiveMonths() {
+	const cache = storageReadCache;
+	if (cache?.archiveMonths) return new Set(cache.archiveMonths);
+	const months = new Set();
+	for (const sheet of getStorageSpreadsheet()?.getSheets() || []) {
+		const name = sheet.getName();
+		if (!/^arch_\d{4}-\d{2}$/.test(name)) continue;
+		months.add(name.slice(5));
+		if (cache && !cache.sheets.has(name)) cache.sheets.set(name, sheet);
+	}
+	if (cache) cache.archiveMonths = new Set(months);
+	return months;
 }
 
 function loadJsonFromSheet(sheet, defaultContent = {}) {
@@ -257,7 +312,7 @@ function loadJsonFromSheet(sheet, defaultContent = {}) {
 }
 
 function saveJsonToSheet(sheet, data) {
-	const jsonStr = (typeof data === 'string') ? data : JSON.stringify(data, null, 2);
+	const jsonStr = (typeof data === 'string') ? data : JSON.stringify(data);
 	const CHUNK_SIZE = 40000;
 	const chunks = [];
 	for (let i = 0; i < jsonStr.length; i += CHUNK_SIZE) {
@@ -290,6 +345,7 @@ function getOrCreateFile(fileName, defaultContent = '{}') {
 			getDataAsString: () => JSON.stringify(loadJsonFromSheet(sheet, defaultContent))
 		}),
 		setContent: (content) => {
+			forgetSheetText(sheetName);
 			saveJsonToSheet(sheet, content);
 		}
 	};
@@ -299,38 +355,28 @@ let stagedMutationWrites = null;
 
 function loadJsonFile(fileName, defaultContent = {}) {
 	if (stagedMutationWrites?.has(fileName)) return JSON.parse(JSON.stringify(stagedMutationWrites.get(fileName)));
-	const ss = getStorageSpreadsheet();
-	if (ss) {
-		const sheetName = safeSheetName(fileName);
-		const sheet = ss.getSheetByName(sheetName);
-		if (!sheet) {
-			return defaultContent;
-		}
-		if (/^(master_config|summary_snapshot|pending_diffs|replacement_journal|replacement_receipts)\.json$/.test(fileName) || /^archives\//.test(fileName)) {
-			try {
-				const rows = sheet.getLastRow();
-				if (!rows) throw new Error('empty');
-				const content = sheet.getRange(1, 1, rows, 1).getValues().map(row => row[0]).join('');
-				if (!content.trim()) throw new Error('empty');
-				return JSON.parse(content);
-			} catch (error) { throw new Error(`保存データ「${fileName}」を読み取れません。原本を保持して処理を中断しました。`); }
-		}
-		return loadJsonFromSheet(sheet, defaultContent);
+	const sheetName = safeSheetName(fileName);
+	const sheet = getStorageSheet(sheetName);
+	if (!sheet) return defaultContent;
+	// Unreadable business data must stop the request instead of being replaced by an empty default.
+	const required = /^(master_config|summary_snapshot|pending_diffs|replacement_journal|replacement_receipts)\.json$/.test(fileName) || /^archives\//.test(fileName);
+	try {
+		const content = readSheetText(sheet, sheetName);
+		if (content.trim()) return JSON.parse(content);
+	} catch (error) {
+		if (!required) return defaultContent;
 	}
+	if (required) throw new Error(`保存データ「${fileName}」を読み取れません。原本を保持して処理を中断しました。`);
 	return defaultContent;
 }
 
 function saveJsonFile(fileName, data) {
 	if (stagedMutationWrites) { stagedMutationWrites.set(fileName, JSON.parse(JSON.stringify(data))); return; }
-	const ss = getStorageSpreadsheet();
-	if (ss) {
-		const sheetName = safeSheetName(fileName);
-		let sheet = ss.getSheetByName(sheetName);
-		if (!sheet) {
-			sheet = ss.insertSheet(sheetName);
-		}
-		saveJsonToSheet(sheet, data);
-	}
+	if (!getStorageSpreadsheet()) return;
+	const sheetName = safeSheetName(fileName);
+	const sheet = getStorageSheet(sheetName) || insertStorageSheet(sheetName);
+	forgetSheetText(sheetName);
+	saveJsonToSheet(sheet, data);
 }
 
 // ==========================================
@@ -475,6 +521,10 @@ function createResponse(obj) {
 // ==========================================
 
 function handleAction(action, payload) {
+	return withStorageReadCache(() => dispatchAction(action, payload));
+}
+
+function dispatchAction(action, payload) {
 	recoverReplacementImport();
 	switch (action) {
 		case 'push_diff':
@@ -499,8 +549,7 @@ function handleAction(action, payload) {
 }
 
 function readArchives() {
-	const ss = getStorageSpreadsheet();
-	const months = new Set((ss?.getSheets() || []).map(sheet => sheet.getName()).filter(name => /^arch_\d{4}-\d{2}$/.test(name)).map(name => name.slice(5)));
+	const months = listArchiveMonths();
 	for (const file of stagedMutationWrites?.keys() || []) if (/^archives\/\d{4}-\d{2}\.json$/.test(file)) months.add(file.slice(9, 16));
 	return [...months].sort().map(month => ({ month, ...loadJsonFile(`archives/${month}.json`, { transactions: [] }) }));
 }
@@ -575,23 +624,39 @@ function handleFetchState() {
 	return { ...state, state_version: replacementStateVersion(state) };
 }
 
+// The version names the exact canonical state without echoing the whole state back to the client.
+function stateDigest(text) {
+	const bytes = typeof Utilities !== 'undefined' && Utilities.computeDigest
+		? Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8)
+		// Node.js fallback for testing
+		: Array.from(require('crypto').createHash('sha256').update(text, 'utf8').digest());
+	return bytes.map(byte => (byte & 255).toString(16).padStart(2, '0')).join('');
+}
+
 function replacementStateVersion(state) {
-	return canonicalJsonStringify({ master_config: state.master_config, snapshot: state.snapshot, pending_diffs: state.pending_diffs, archived_transactions: state.archived_transactions, archive_months: state.archive_months });
+	return stateDigest(canonicalJsonStringify({ master_config: state.master_config, snapshot: state.snapshot, pending_diffs: state.pending_diffs, archived_transactions: state.archived_transactions, archive_months: state.archive_months }));
 }
 
 function writeReplacementCommit(value) {
-	const ss = getStorageSpreadsheet();
-	if (!ss) throw new Error('Storage spreadsheet is unavailable');
-	const sheet = ss.getSheetByName('replacement_commit') || ss.insertSheet('replacement_commit');
+	if (!getStorageSpreadsheet()) throw new Error('Storage spreadsheet is unavailable');
+	const sheet = getStorageSheet('replacement_commit') || insertStorageSheet('replacement_commit');
+	forgetSheetText('replacement_commit');
 	// A single-cell write is the commit point. Never clear the previous marker first.
 	sheet.getRange(1, 1, 1, 1).setValues([[JSON.stringify(value)]]);
 }
 
+function readReplacementMarker() {
+	const sheet = getStorageSheet('replacement_commit');
+	if (!sheet) return null;
+	const unreadable = () => new Error('完全インポートの確定記録を読み取れません。同期を中断しました。');
+	let text;
+	try { text = readSheetText(sheet, 'replacement_commit'); } catch (error) { throw unreadable(); }
+	if (text === '') return null;
+	try { return JSON.parse(text); } catch (error) { throw unreadable(); }
+}
+
 function recoverReplacementImport() {
-	const markerSheet = getStorageSpreadsheet()?.getSheetByName('replacement_commit');
-	if (!markerSheet || !markerSheet.getLastRow()) return;
-	const marker = loadJsonFromSheet(markerSheet, undefined);
-	if (marker === undefined) throw new Error('完全インポートの確定記録を読み取れません。同期を中断しました。');
+	const marker = readReplacementMarker();
 	if (marker === null) return;
 	const journal = loadJsonFile('replacement_journal.json', null);
 	if (!journal || journal.id !== marker.id || !Array.isArray(journal.writes)) throw new Error('完全インポートの復旧記録が不正です。同期を中断しました。');
@@ -1345,6 +1410,7 @@ if (typeof module !== 'undefined' && module.exports) {
 		handleUpdateExternalAssets,
 		handleUpdateMaster,
 		handleFetchState,
+		stateDigest,
 		canonicalJsonStringify
 	};
 }

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { YoseDB } from '../../js/db.js';
 import { SyncManager } from '../../js/sync.js';
-import { canonicalJsonStringify, generateDatabaseMasterKey, generateEd25519KeyPair, verifySignedRequest } from '../../js/crypto.js';
+import { generateDatabaseMasterKey, generateEd25519KeyPair, verifySignedRequest, computeStateVersion } from '../../js/crypto.js';
 import { sharedMasterConfig } from '../../js/logic/master_sync.js';
 import { createMockIndexedDB } from '../helpers/idb_mock.js';
 import { transaction } from '../helpers/ui_fixture.js';
@@ -29,7 +29,7 @@ describe('originating epoch survives nested synchronization and the first databa
 		remote.master_config.accounts[0].name = 'must not commit from expired request'; let held = false;
 		const sync = new SyncManager({ db, privateKey: keys.privateKey, gasUrl: 'https://epoch.fixture', customFetch: async (_url, options) => {
 			const request = JSON.parse(options.body); assert.equal((await verifySignedRequest(request, keys.publicKey)).valid, true); requests.push(request);
-			const response = { success: true, ...structuredClone(remote), state_version: canonicalJsonStringify(remote), accepted_ids: request.payload.transactions?.map(row => row.id) || [] };
+			const response = { success: true, ...structuredClone(remote), state_version: await computeStateVersion(remote), accepted_ids: request.payload.transactions?.map(row => row.id) || [] };
 			if (!held) { held = true; entered.resolve(); await release.promise; }
 			return { ok: true, text: async () => JSON.stringify(response) };
 		} });

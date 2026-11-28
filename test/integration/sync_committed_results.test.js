@@ -10,7 +10,8 @@ import { transaction } from '../helpers/ui_fixture.js';
 async function setup(entry, failAfterCommit) {
 	const db = new YoseDB(createMockIndexedDB()); await db.init(); db.setEncryptionKey(await generateDatabaseMasterKey());
 	await db.saveSnapshot({ ...await db.getSnapshot(), last_closed_month: null });
-	await db.putTransaction(transaction('base-row', { sync_status: entry === 'syncPendingDiffs' ? 'unsynced' : 'synced' }));
+	// syncBidirectional re-receives only after a send, so its local row stays unsynced to reach the final receive.
+	await db.putTransaction(transaction('base-row', { sync_status: ['syncPendingDiffs', 'syncBidirectional'].includes(entry) ? 'unsynced' : 'synced' }));
 	const master = await db.getMasterConfig(); await db.commitMasterSync(master, sharedMasterConfig(master));
 	const snapshot = await db.getSnapshot(), keys = await generateEd25519KeyPair(); let fetches = 0, armed = false;
 	const newer = transaction('base-row', { amount: 900, updated_at: '2026-10-30T00:00:00Z' });
@@ -21,7 +22,7 @@ async function setup(entry, failAfterCommit) {
 			fetches++;
 			response = { ...response, snapshot, archived_transactions: [], archive_months: [], pending_diffs: entry === 'fetchRemoteState' || fetches === 2 ? [transaction('new-remote')] : [] };
 		}
-		if (request.action === 'push_diff') response = { success: true, accepted_ids: [], conflicts: [newer] };
+		if (request.action === 'push_diff') response = entry === 'syncBidirectional' ? { success: true, accepted_ids: request.payload.transactions.map(row => row.id), conflicts: [] } : { success: true, accepted_ids: [], conflicts: [newer] };
 		if (request.action === 'retroactive_update') response = { success: true, conflict: true, transaction: newer };
 		if (request.action === 'close_month') response = { success: true, snapshot: { ...snapshot, last_closed_month: '2026-10', account_balances: { ...snapshot.account_balances, acc_wallet: snapshot.account_balances.acc_wallet - 100 }, monthly_summaries: { '2026-10': { income_total: 0, expense_total: 100, net_income: -100 } } } };
 		return { ok: true, text: async () => JSON.stringify(response) };

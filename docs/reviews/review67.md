@@ -6,7 +6,7 @@
 
 ## Phase 1
 
-[受入是正設計](../coverage_acceptance.md)へ全体の分類・各領域の具体的assert・cleanup制限・4層の完了条件を記録した。root、design_security、design_uiは領域を分担して仕様/原本/既存assertを調査し、test_auditorは実装/試験を著作せず独立監査する。
+[受入是正設計](../design/coverage_acceptance.md)へ全体の分類・各領域の具体的assert・cleanup制限・4層の完了条件を記録した。root、design_security、design_uiは領域を分担して仕様/原本/既存assertを調査し、test_auditorは実装/試験を著作せず独立監査する。
 
 Istanbulの36ファイルとsummaryの値が一致する。現分母のまま各97%へ達するための不足branch hitは1283であり、子locationが空の407件もbranchMap本体へ復元して分類した。分岐数だけでなく到達可能な利用者操作、許容データ、故障/競合、不要な暫定fallback、未使用UIを区別する。現段階で本番/テストを変更していない。
 
@@ -54,7 +54,7 @@ Masterの新旧owner追加1葉のtimeoutは、CDP evaluateで保留Promiseを代
 
 UIの3失敗はPIN変更commit直後の認証失効に対する旧成功alert待ち1件と、保険archive/定期予定toggleのhidden/disabled操作2件である。旧通知抑止の期待整合と実保存処理のready待ちを独立して切り分ける。
 
-最終独立レビューは、Backup再承認・native File.text取込・exportの最初のawaitより後の認証捕捉、Coordinator旧初期化による新manager置換、鍵再生成がauth世代だけを先に更新した間の旧同期commitを実Chromiumで検出した。この候補は計測が成功しても受入対象とせず、[非同期操作設計](../async_session_boundaries.md)へPhase1再入する。開始元認証とbusy ownerを分離し、親predicateをDB/子処理/描画まで伝播する。原子的commit済みrawは保持し、旧完了の新UIへの作用だけを止める。
+最終独立レビューは、Backup再承認・native File.text取込・exportの最初のawaitより後の認証捕捉、Coordinator旧初期化による新manager置換、鍵再生成がauth世代だけを先に更新した間の旧同期commitを実Chromiumで検出した。この候補は計測が成功しても受入対象とせず、[非同期操作設計](../design/async_session_boundaries.md)へPhase1再入する。開始元認証とbusy ownerを分離し、親predicateをDB/子処理/描画まで伝播する。原子的commit済みrawは保持し、旧完了の新UIへの作用だけを止める。
 
 横展開した投資・予算・税通知/集計設定の保存前後8葉、digest成功/故障2葉、drilldownの4await境界は14/14製品REDを確認した。通常renderでdraft参照が交換されても実DB保存がresolveしbusy解放する4対照はGREENである。独立Phase2/3でbusy ownerを既存local generationと排他・cancelで区別する案、および正常税保存の具体値/実DB resolve必須assertの補強がPASSとなった。限定実装後は追加18＋既存15の33/33成功である。これは限定検証であり、次の固定全体計測/最終独立レビュー/性能再測定は未完了である。
 
@@ -76,7 +76,7 @@ UIの3失敗はPIN変更commit直後の認証失効に対する旧成功alert待
 
 予算では実保存後のrenderがdraftを交換して後続のrefreshを失効させる製品不具合を捕捉し、保存draftと描画ownerの寿命を分離した。追加試験の初回は非activeのFuruを待つfixture誤りを含み、常時実行するMaintenanceへ補正後、旧候補で4RED・是正後8GREENを確認した。さらに独立レビューで未commit保存失敗の表示区分を指摘され、実native write abortを先行REDで追加した。committedをDB正常resolve後だけ更新する修正後は関連23/23成功・限定Phase5 PASSである。
 
-秘密鍵のメモリ同一性だけでは、鍵再生成commit後・API応答前のPIN変更を守れないこともnative probeで再現した。変更成功したPINの巻戻りと公開鍵/復号秘密鍵不一致を防ぐため、[認証設計](../auth_session_lifecycle.md)へ戻し、security_keysの期待値と存在を同一readwrite transaction内で比較して全更新/削除を原子的に確定する設計を検証している。廃止済みsynced_passkey_bundleの再導入や暗号形式変更は行わない。全原本を固定した次の4層実行・変更後性能測定・最終独立Phase5・コミットは未完了である。
+秘密鍵のメモリ同一性だけでは、鍵再生成commit後・API応答前のPIN変更を守れないこともnative probeで再現した。変更成功したPINの巻戻りと公開鍵/復号秘密鍵不一致を防ぐため、[認証設計](../design/auth_session_lifecycle.md)へ戻し、security_keysの期待値と存在を同一readwrite transaction内で比較して全更新/削除を原子的に確定する設計を検証している。廃止済みsynced_passkey_bundleの再導入や暗号形式変更は行わない。全原本を固定した次の4層実行・変更後性能測定・最終独立Phase5・コミットは未完了である。
 
 設定入口・ポイント保存・optional APIの追加20葉は、独立Phase3で認証世代の誤参照を指摘された。Coordinatorには存在しないfieldのundefined比較を、実authController.authGenerationと事前integer必須assertへ改め、全rawのキー/値とともに20/20成功した（`/tmp/yose67-settings-contracts-reviewed.log`）。componentイベントのisTrusted=falseと利用者のnative操作を分離し、任意API不提供モデルでは実reload後の全store保持を検査した。独立Phase3 PASS後、承認済みのtypeof window2箇所・同期config再guard1箇所だけを整理し、限定Phase5 PASSを得た。
 

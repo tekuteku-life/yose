@@ -58,7 +58,7 @@ async function main() {
 	console.log('   続いてGASの実行一覧で旧版の全実行終了を確認する。');
 	console.log('   全実行の終了確認時刻から600,000msを超えて待機し、その後に新版を公開する。');
 	console.log('   AUTH_REPLAY_ で始まるスクリプトプロパティを稼働中に削除しない。');
-	console.log('   詳細: README.md「旧版から認証是正版への初回移行」、docs/gas_auth_hardening.md\n');
+	console.log('   詳細: README.md「旧版から認証是正版への初回移行」、docs/design/gas_auth_hardening.md\n');
 
 	console.log('【ステップ 3】スクリプトコードのプッシュ (Code.gs & appsscript.json)');
 	console.log('   コマンド: npx @google/clasp push\n');

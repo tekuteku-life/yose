@@ -1,16 +1,20 @@
 # 外部・内部設計と既存テストの網羅性監査
 
+## 同期の往復・転送量・保存読取の削減（R/E/I-4.10）
+
+[同期性能設計](design/sync_performance.md)を正本とする。`test/integration/sync_request_efficiency.test.js`は実GASの署名付き`doPost`で通信順序をassertする。対象は、変更なしの受信1回、他端末変更の受信、明細送信後の再受信、設定変更後の再受信、同期途中の設定追加の先行送信、単独送信（保存後・初回端末・設定変更後）での`fetch_master`の維持である。他端末が追加した費目を参照する`push_diff`競合・`close_month`の締め明細と集計（未同期0件の月締めを含む）・`retroactive_update`競合も、端末で確定できることをassertする。設定競合の選択後と再月締めの承認後に設定を取得し直すこと、変わらない設定・基点の暗号文を書き換えないこともassertする。あわせて、64桁ダイジェストの完全性印と、旧形式基点の完全インポート拒否もassertする。`test/unit/gas_storage_cache.test.js`は、push_diffで各業務シートを1回だけ読むこと、要求間・要求外でキャッシュしないこと、読取失敗を値として保持しないこと、空白なし保存と旧整形JSONの読取、Utilities有無でのダイジェスト一致を検査する。journal読み戻し不一致の検出（`coverage67_gas_storage`）と、検証中の鍵世代変更の拒否（`coverage67_sync`の無送信・送信前の2経路）は既存試験で維持する。Worker経路は結合/UIの`background_sync`で新しい順序を検査する。実GASのサービス時間・回線・実機の処理時間は未検証である。
+
 ## バックグラウンド同期（R-4.1、R-4.3、E-4.1）
 
-[同期設計](background_sync.md)を正本とする。`test/integration/background_sync.test.js`は署名付き多段通信、暗号化結果、編集/ロック時の全ストア保持、部分成功、送信後の無条件再試行拒否、確認前の件数保持をassertする。`test/unit/background_sync_client.test.js`は登録・活性化・MessageChannel・取消・応答不明の境界を検査する。`test/ui/background_sync.test.js`は実HTTP/実Service Workerで画面凍結中の送信と再受信、復帰後の同期済み/暗号化保存をassertする。インストール状態判定だけは模擬であり、Android実機と本番GASの通信は未検証である。
+[同期設計](design/background_sync.md)を正本とする。`test/integration/background_sync.test.js`は署名付き多段通信、暗号化結果、編集/ロック時の全ストア保持、部分成功、送信後の無条件再試行拒否、確認前の件数保持をassertする。`test/unit/background_sync_client.test.js`は登録・活性化・MessageChannel・取消・応答不明の境界を検査する。`test/ui/background_sync.test.js`は実HTTP/実Service Workerで画面凍結中の送信と再受信、復帰後の同期済み/暗号化保存をassertする。インストール状態判定だけは模擬であり、Android実機と本番GASの通信は未検証である。
 
 ## 全対象の品質ゲート是正（review67）
 
-[受入是正設計](coverage_acceptance.md)を正本とし、既存設計IDごとの許容入力・異常・操作・並行性と、元原本の未実行分岐を対応付ける。review66の54対象中36未達（Line97.56%/Branch85.32%）を改善する。開始時点の不足branch hitは1283である。missing locationを元branchMapへ復元し、到達不能と未検査を混同しない。最終受入は原本を固定した4層の単一統合計測で判定する。[review67](reviews/review67.md)に工程と独立レビューを記録する。
+[受入是正設計](design/coverage_acceptance.md)を正本とし、既存設計IDごとの許容入力・異常・操作・並行性と、元原本の未実行分岐を対応付ける。review66の54対象中36未達（Line97.56%/Branch85.32%）を改善する。開始時点の不足branch hitは1283である。missing locationを元branchMapへ復元し、到達不能と未検査を混同しない。最終受入は原本を固定した4層の単一統合計測で判定する。[review67](reviews/review67.md)に工程と独立レビューを記録する。
 
 ## R/E/I-3.65〜3.71 追加改善の先行監査
 
-[明細操作改善設計](transaction_workflow_improvements.md)を正本とする。review66で工程を追跡する。既存sync/master_sync/storage_atomicity/transaction_workflows/data_insights/recurring_categories/generated_integrity等のassertを再評価し、次の不足を先行検査する。
+[明細操作改善設計](design/transaction_workflow_improvements.md)を正本とする。review66で工程を追跡する。既存sync/master_sync/storage_atomicity/transaction_workflows/data_insights/recurring_categories/generated_integrity等のassertを再評価し、次の不足を先行検査する。
 
 | 契約 | 具体的assertと層 |
 | --- | --- |
@@ -32,7 +36,7 @@ review66最終計測は同一54原本のNode1364/1364・実UI631/631成功であ
 
 ## R/E/I-3.63 工程再入時の確認表
 
-[資産表示・個別参照・年間月締め](asset_trends_annual_closing.md)に従う。既存の候補実装・試験をそのまま承認済みとは扱わず、Phase 2/3の独立レビューで観点を再評価する。
+[資産表示・個別参照・年間月締め](design/asset_trends_annual_closing.md)に従う。既存の候補実装・試験をそのまま承認済みとは扱わず、Phase 2/3の独立レビューで観点を再評価する。
 
 | 契約 | 具体的assertと層 | 再入時の不足/予定 |
 | --- | --- | --- |
@@ -210,7 +214,7 @@ review58最終計測対象46ファイルのハッシュが一致し、全Node975
 
 ### review59 先行監査
 
-R/E/I-3.59の全操作を[グラフ・年間目標設計](chart_budget_improvements.md#テストと受入)に定義する。既存Chart.js stubは実scale/pointRadius評価/実凡例を再現しないため、新実Chart.js UIで補完する。丸の間引きでデータ本体を削除しないこと、縦軸だけが変わること、収入の未取得内訳を捏造しないこと、目標の基準と現在額が全表示へ揃うことを直接assertする。
+R/E/I-3.59の全操作を[グラフ・年間目標設計](design/chart_budget_improvements.md#テストと受入)に定義する。既存Chart.js stubは実scale/pointRadius評価/実凡例を再現しないため、新実Chart.js UIで補完する。丸の間引きでデータ本体を削除しないこと、縦軸だけが変わること、収入の未取得内訳を捏造しないこと、目標の基準と現在額が全表示へ揃うことを直接assertする。
 
 review59の対応はmarkerRadii/zoomMoneyRangeの境界、real Chart.jsの3canvas実wheel・pinch・実凡例・hidden/代替表/lock、incomeの日付・計上・完全取得証拠・同名未知系列・未分類絞込、目標の全基準/overflow/CAS/実署名同期/組外競合保持を直接assertする。指摘とPhase再入は[review59](reviews/review59.md)を正本とする。
 
@@ -234,7 +238,7 @@ R/E/I-3.61の全体試験で、既存の認証後準備待ちに不足を確認�
 
 ## review67 全対象受入是正のassert対応
 
-全54本番原本を対象とし、Line/Branch各97%・4層全成功・原本固定の条件は変更しない。36未達の位置分類、静的root/producer証明、先行と再入の正本は[coverage_acceptance](coverage_acceptance.md)、工程・失敗の区分は[review67](reviews/review67.md)である。以下は追加試験の対応であり、最終受入の合格記録ではない。
+全54本番原本を対象とし、Line/Branch各97%・4層全成功・原本固定の条件は変更しない。36未達の位置分類、静的root/producer証明、先行と再入の正本は[coverage_acceptance](design/coverage_acceptance.md)、工程・失敗の区分は[review67](reviews/review67.md)である。以下は追加試験の対応であり、最終受入の合格記録ではない。
 
 |契約/対象|追加試験の直接assert|環境と境界|
 |---|---|---|
@@ -259,7 +263,7 @@ R/E/I-3.61の全体試験で、既存の認証後準備待ちに不足を確認�
 |認証epoch・初期化・同期|auth_origin67/setup_origin67/epoch_cancellation67/auth_restore_epoch67/coordinator_origin67/sync_provider_session67は実鍵再生成のauth世代先行更新、DMK所有権、own epoch遷移、旧catch/成功通知/finish非干渉、初期設定失敗後の既存PIN回復を検査する。|PIN非null条件は認証snapshotの保証ではない。実鍵の同一性とDBepochを別々に検査する。|
 |security/delete/snapshot/取込親|security_delete_session67/native67/snapshot_parent_session67/import_parent_session67とbackup_entry_session67は同鍵のまま親だけ失効するAES/IDB境界、実transaction abort、最初のawaitより前の捕捉、全key/value保持を検査する。|mockとnativeの証拠を分離する。commit済み原本の巻き戻しは要求しない。|
 |集計の末尾・category全体選択|analytics_tail_contracts67はdaily支出123円と収入0円、categories省略旧masterの税候補0、subcategories省略時のcategory全体選択/null保持を検査する。|受理された旧データを改変しない。|
-|設定の追加入口とoptional API|settings_entry_contracts67/settings_point_boundaries67/settings_capabilities67の20葉はcomponent eventのtrusted=false/実listener1、実認証世代integer/DB0、全storeのキーと値保持、新ポイントdirty/commit、archive後拒否、任意API不提供からの実reloadを検査する。[設定受入設計](settings_ui_acceptance.md)を正本とする。|先行20成功と独立Phase2・3・静的3箇所の限定Phase5完了を最終4層受入と区別する。既存予算fixtureはreadyBudget/実save/render/Summary Promiseを待ち、24000/12000円draft・DB24000円を維持して関連65成功である。|
+|設定の追加入口とoptional API|settings_entry_contracts67/settings_point_boundaries67/settings_capabilities67の20葉はcomponent eventのtrusted=false/実listener1、実認証世代integer/DB0、全storeのキーと値保持、新ポイントdirty/commit、archive後拒否、任意API不提供からの実reloadを検査する。[設定受入設計](design/settings_ui_acceptance.md)を正本とする。|先行20成功と独立Phase2・3・静的3箇所の限定Phase5完了を最終4層受入と区別する。既存予算fixtureはreadyBudget/実save/render/Summary Promiseを待ち、24000/12000円draft・DB24000円を維持して関連65成功である。|
 |設定の後続awaitと例外伝播|settings_await_boundaries67の16葉は実鍵export/期待鍵・GAS commit・432円importの確定有無、新file実text待ちのowner、新PIN/URL/point dirtyの具体値と全storeキー/値を検査する。実native登録解除の応答後と、helperの例外からcaller catchへ移るmicrotask間の実lockも含む。|実lock通知1と古い設定fault通知0を区別する。初回3fixture NG、補強後16成功、独立Phase3 PASSである。内部guardへ副作用を注入せず、実Promise継続順と実lock APIだけを制御する。|
 
 ### review67 最終受入

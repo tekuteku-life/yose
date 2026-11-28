@@ -6,7 +6,7 @@
 
 ## 起点
 
-2026-10-28、main a74bac0へ前作業がPR #31で統合済みであり、作業ツリーはcleanであった。git fetch origin main成功後、origin/mainからfeature/transaction-workflow-performanceを作成した。今回の7要求は[詳細設計](../transaction_workflow_improvements.md)とR/E/I-3.65〜3.71へ対応付ける。
+2026-10-28、main a74bac0へ前作業がPR #31で統合済みであり、作業ツリーはcleanであった。git fetch origin main成功後、origin/mainからfeature/transaction-workflow-performanceを作成した。今回の7要求は[詳細設計](../design/transaction_workflow_improvements.md)とR/E/I-3.65〜3.71へ対応付ける。
 
 本人の追加回答は、予定生成で同じ計上月/種別/口座/費目内訳/金額の手入力明細も除外すること、ポイント相殺分類は設定画面で既定指定することである。設計へ反映した。
 

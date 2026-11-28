@@ -94,13 +94,19 @@ describe('review67 signed import and synchronization ownership', () => {
 	it('reports an unconfigured new manager before it attempts database or network access', async () => {
 		const sync = new SyncManager(); assert.equal(sync.isSyncing, false); assert.equal(sync.lastResult, null); await assert.rejects(sync.sendRequest('fetch_state', {}), /URL is not configured/);
 	});
-	it('rejects the old owner when validation finishes after a real same-key epoch change', { timeout: 15000 }, async () => {
-		const { db, sync, requests } = await fixture(), validate = db.validateRemoteState.bind(db), entered = deferred(), release = deferred(); let running;
-		db.validateRemoteState = async (...args) => { const result = await validate(...args); entered.resolve(); await release.promise; return result; };
+	// Without an upload the received candidate is validated inside commitMasterSync; with an upload it is validated before update_master.
+	for (const [name, stage, prepare] of [
+		['the commit-time validation of an unchanged master', 'decodeBusinessState', async () => {}],
+		['the pre-upload validation of a changed master', 'validateRemoteState', db => db.mutateMasterConfig(config => { config.accounts[0].name = 'renamed before upload67'; })]
+	]) it(`rejects the old owner when ${name} finishes after a real same-key epoch change`, { timeout: 15000 }, async () => {
+		const { db, sync, requests } = await fixture(); await prepare(db);
+		const original = db[stage].bind(db), entered = deferred(), release = deferred(); let running, held = false;
+		db[stage] = async (...args) => { const result = await original(...args); if (!held) { held = true; entered.resolve(); await release.promise; } return result; };
 		const before = await db.captureImportState();
 		try { running = sync.syncMaster().then(value => ({ value }), error => ({ error })); await progress(entered.promise); db.setEncryptionKey(db.encryptionKey); }
 		finally { release.resolve(); }
-		const outcome = await running; assert.match(outcome.error?.message || '', /認証がロックまたは変更/); assert.deepEqual(await db.captureImportState(), before); assert.equal(requests.length, 1); assert.equal(sync.isSyncing, false);
+		const outcome = await running; assert.match(outcome.error?.message || '', /認証がロックまたは変更/); assert.deepEqual(await db.captureImportState(), before);
+		assert.deepEqual(requests.map(request => request.action), ['fetch_master'], 'the expired owner must not send the master update'); assert.equal(sync.isSyncing, false);
 	});
 	for (const action of ['syncMaster', 'syncBidirectional', 'fetchRemoteState', 'pushPending', 'closeMonth', 'sendRetroactiveUpdate']) it(`passes explicit normalized snapshot options through the real signed ${action} service entry`, async () => {
 		const { db, sync, requests } = await fixture(), guard = sync.sessionGuard, observations = [], originalAccounts = (await db.getMasterConfig()).accounts;

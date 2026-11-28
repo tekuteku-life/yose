@@ -2,7 +2,7 @@
 
 ## 本書の位置付け
 
-通常の双方向同期をService Workerへ委譲する境界と、鍵の一時保持・原子的な結果反映は[バックグラウンド同期設計](background_sync.md)に定義する。
+通常の双方向同期をService Workerへ委譲する境界と、鍵の一時保持・原子的な結果反映は[バックグラウンド同期設計](design/background_sync.md)に定義する。
 
 [要件定義書](requirements.md)を実現するモジュール、計算、状態、永続化、通信、認証、復旧方式を定義する。画面・公開JSONは[外部設計書](external_design.md)、既存テストの実assertと不足は[設計テスト監査](design_test_audit.md)に定義する。
 
@@ -74,7 +74,7 @@ AppCoordinatorはDB/同期の依存注入、期間・表示軸・入力モード
 
 同じ配布版のindex.htmlに常設されるpanel/KPI/selectorと、AppCoordinatorが構築するcontrollerを必須構成とする。非表示/ロックでもこれらのroot要素自体は破棄しない。必須構成の欠損を正常なoptional componentとするfallbackは不要であり、静的HTML/構築順/全callerの根拠を確認した箇所を簡素化する。動的行/選択肢、Chart未読込、ブラウザAPI差異、認証/操作世代の失効は別の有効状態として維持する。
 
-calculateTagSummaryの内部出力はtagListとtag/expense/income/netを正規形とする。旧UI向けの別形式を推測する描画fallbackは現返値へ統一できるが、保存済み旧明細/snapshotの移行契約は維持する。AppCoordinatorの既存facadeは引数・返値・例外の委譲互換を維持する。詳細な棚卸しとassertは[受入是正設計](coverage_acceptance.md)を正本とする。
+calculateTagSummaryの内部出力はtagListとtag/expense/income/netを正規形とする。旧UI向けの別形式を推測する描画fallbackは現返値へ統一できるが、保存済み旧明細/snapshotの移行契約は維持する。AppCoordinatorの既存facadeは引数・返値・例外の委譲互換を維持する。詳細な棚卸しとassertは[受入是正設計](design/coverage_acceptance.md)を正本とする。
 
 旧masterで省略可能なaccounts等を表示側が必須の配列として使う場合は、表示adapterで空collectionへ正規化する。DB原本/共有基点を書換えず、未知の正規口座型を別型へ置き換えない。名称だけの編集ではelectronic_moneyを含む正規型を保持する。
 
@@ -173,7 +173,7 @@ GASも署名後の候補状態を共通規則で検証し、複数シートの�
 
 SyncManagerは同期実行中、最後のエラー/同期時刻、設定再送待ち、競合パスを持つ。非表示/オンライン/手動/月締めの契機を登録し、ロック時は署名鍵を外し、再初期化でlistenerを重複させない。
 
-通常の双方向同期は完全取込待ち→リモート状態取得→共有master調停/検証→未同期明細送信（締め済みは遡及経路）→再取得の流れを使う。共有設定の基点・手元・サーバーで三方向比較し、端末固有設定を除外する。競合候補は選択/参照整合/原本版/鍵を再確認する。同一受信候補のmaster/明細/snapshot/ACKは一括反映し、既に完了した別段階までは巻き戻さない。
+通常の双方向同期は完全取込待ち→リモート状態取得→共有master調停/検証→未同期明細送信（締め済みは遡及経路）→再取得の流れを使う。再取得は最後の受信後に変更要求を送った場合だけ行い、送信前のfetch_masterは、同じ試行で受信・確定した共有設定から手元が変わっていない場合だけ省く（I-4.10）。共有設定の基点・手元・サーバーで三方向比較し、端末固有設定を除外する。競合候補は選択/参照整合/原本版/鍵を再確認する。同一受信候補のmaster/明細/snapshot/ACKは一括反映し、既に完了した別段階までは巻き戻さない。
 
 成功ACKで同期済みにする対象は送信した版だけであり、送信中の再編集を未同期のまま残す。通信失敗や確認取消で原本を消去しない。requestTimeoutMsは30秒で本文読取も対象とする。UIの同期中・未同期・競合待ちを別状態として通知する。
 
@@ -273,11 +273,13 @@ sequenceDiagram
     G-->>C: master・明細・snapshot
     C->>C: 三方向調停 / 必要時は利用者確認
     C->>D: 候補検証と原子的受信
-    C->>G: master更新 / push_diff / retroactive_update
-    G->>G: 鍵・時刻・整合性 / journal保存
-    G-->>C: ACK
-    C->>D: 送信版と比較してACK反映
-    C->>G: 最新状態の再取得
+    opt 送信すべき共有設定または明細がある
+        C->>G: master更新 / push_diff / retroactive_update
+        G->>G: 鍵・時刻・整合性 / journal保存
+        G-->>C: ACK
+        C->>D: 送信版と比較してACK反映
+        C->>G: 最新状態の再取得
+    end
 ```
 
 <a id="i-6-3-3"></a>
@@ -535,7 +537,7 @@ bulk_edit純関数は選択明細と全関連明細から共通能力を導出�
 
 採用観測は観測日<=表示日、評価への加算取引は観測日<取引日<=表示日である。取得原価は直近観測のacquisition_costを保持し入出金を加算しない。未観測はnullである。旧形式invested_amountだけの観測は検証・保持するが取得原価として利用しない。両原価欄の併記を拒否し、訂正時に新形式へ置換する。旧形式に後続する日も取得原価を過去の新形式から探し直さない。評価の観測当日は常に観測値を採用する。観測後は確定取引で口座全体評価を増減する。評価再構成は、締めなし、または全archive受信の証拠がある場合だけ許可する。月次archive範囲から取引日の完全性を推測しない。過去計上月に観測後取引日がある未取得明細も考慮する。観測を適用できない評価は帳簿残高を保つ。
 
-完全性印はfetch_state.state_versionがmaster_config/snapshot/pending_diffs/archived_transactions/archive_monthsの正規JSONと一致する受信だけで付与する。update_master応答snapshotへの差替えでこの一致を失った場合は付けない。暗号化snapshotのrawラッパーへ端末用印と取得archive月一覧を付け、全明細/master/snapshotと同じIndexedDB原子batchで保存する。印は復号本文・共有・エクスポートに含めず、取込JSON内の印を根拠にしない。snapshot再暗号化で印が消える。transactions完全置換ではsnapshotを変更しない種別も同じ原子batchで再暗号化して印を消す。getAnalyticsStateは同一raw集合の暗号化snapshotからだけ印を取得する。snapshot単独照合APIは設けない。
+完全性印はfetch_state.state_versionが、受信したmaster_config/snapshot/pending_diffs/archived_transactions/archive_monthsの正規JSONから端末で算出したSHA-256と一致する受信だけで付与する。update_master応答snapshotへの差替えでこの一致を失った場合は付けない。暗号化snapshotのrawラッパーへ端末用印と取得archive月一覧を付け、全明細/master/snapshotと同じIndexedDB原子batchで保存する。印は復号本文・共有・エクスポートに含めず、取込JSON内の印を根拠にしない。snapshot再暗号化で印が消える。transactions完全置換ではsnapshotを変更しない種別も同じ原子batchで再暗号化して印を消す。getAnalyticsStateは同一raw集合の暗号化snapshotからだけ印を取得する。snapshot単独照合APIは設けない。
 
 全投資口座合計はis_asset=falseを除外し、1口座でも取得原価未記録なら合計取得原価もnullにする。未来観測/未来確定は除外する。未取得の過去日も明示観測日、および選択対象投資口座の直近取得原価が既知の表示日は残し、全体資産・流動・負債等はnull、投資は口座ごとの既知値と不明を分離する。個別口座選択でも全体資産系列を変えない。KPI/口座現在残高は今日、履歴はpoint.dateをas-ofとする。口座予測は補正後現在評価額に既存の予測/現在帳簿差を加えた参考値である。観測削除/過去訂正後は現在まで再計算する。
 
@@ -551,12 +553,12 @@ InsightsControllerは通知書入力のdirtyと集計元選択のdirtyを分離�
 
 ### review58 ふるさと納税の費目割当と自動控除
 
-ふるさと納税について、上記review56/57時点の「給与・控除は参考表示のみ」を変更する。[ふるさと納税計算設計](furusato_calculation.md)を新たな表示・データ・計算の正本とし、費目割当/手入力/自動導出を区別して上限へ使用する。投資・一括編集・メタ情報は変更しない。
+ふるさと納税について、上記review56/57時点の「給与・控除は参考表示のみ」を変更する。[ふるさと納税計算設計](design/furusato_calculation.md)を新たな表示・データ・計算の正本とし、費目割当/手入力/自動導出を区別して上限へ使用する。投資・一括編集・メタ情報は変更しない。
 
 <a id="i-3-59"></a>
 ### I-3.59 グラフ操作と年間目標の連動
 
-chart_geometryの純関数、ChartViewportのイベント管理、ChartControllerの系列状態、収入履歴マップ、resolveAnnualTargetsの共通計算を分離する。保存・検証・同期・取込・認証世代は[グラフ・年間目標設計](chart_budget_improvements.md)を正本とする。
+chart_geometryの純関数、ChartViewportのイベント管理、ChartControllerの系列状態、収入履歴マップ、resolveAnnualTargetsの共通計算を分離する。保存・検証・同期・取込・認証世代は[グラフ・年間目標設計](design/chart_budget_improvements.md)を正本とする。
 
 <a id="i-3-29"></a>
 ### I-3.29 明細行の横配置
@@ -573,13 +575,13 @@ TransactionListControllerは初期化時に上下前後ボタンと番号セレ�
 <a id="i-4-9"></a>
 ## I-4.9 GAS認証の是正
 
-[認証是正設計](gas_auth_hardening.md)を検証順序、鍵/点の検証、ロック・永続台帳と障害時中断の正本とする。OAuthスコープ、署名対象形式、業務保存スキーマは維持する。公開鍵登録クライアントAPIと公開登録用UIを削除する。
+[認証是正設計](design/gas_auth_hardening.md)を検証順序、鍵/点の検証、ロック・永続台帳と障害時中断の正本とする。OAuthスコープ、署名対象形式、業務保存スキーマは維持する。公開鍵登録クライアントAPIと公開登録用UIを削除する。
 
 
 <a id="i-3-63"></a>
 ## I-3.63 個別系列のヒット判定と年次締めの制御
 
-詳細と工程再入時の契約は[資産表示・個別参照・年間月締め設計](asset_trends_annual_closing.md)を正本とする。
+詳細と工程再入時の契約は[資産表示・個別参照・年間月締め設計](design/asset_trends_annual_closing.md)を正本とする。
 
 asset専用CSSでフォーム、定義リスト、注記、系列選択、表の階層を表現する。投資のDOM ID・入力イベント・保存処理は保持する。
 
@@ -592,14 +594,14 @@ SummaryController.handleCloseMonthは開始時の粒度・年/月・鍵・認証
 <a id="i-3-64"></a>
 ## I-3.64 一括編集能力の共通判定
 
-[一括編集可否設計](bulk_edit_eligibility.md)を正本とする。純関数で項目ごとの能力と理由を導出し、group_idだけの一致と金融役割のある同グループを区別する。UI/buildBulkEdit/DB再検証を共通化し、CAS・暗号原子性・締め月検査を保持する。従来I-3.56の同グループ複数件は金融役割のあるグループへ具体化する。
+[一括編集可否設計](design/bulk_edit_eligibility.md)を正本とする。純関数で項目ごとの能力と理由を導出し、group_idだけの一致と金融役割のある同グループを区別する。UI/buildBulkEdit/DB再検証を共通化し、CAS・暗号原子性・締め月検査を保持する。従来I-3.56の同グループ複数件は金融役割のあるグループへ具体化する。
 
 閉じる経路をBulkEditController.requestCloseへ集約し、キャンセルの無効状態をsetBusyと同期する。履歴/キー操作は既存のAppCoordinatorの共通guardへ統合し、独自の履歴リスナーを増やさない。一括編集専用flex構成で入力領域だけを縮小・スクロール可能とする。
 
 <a id="i-3-65"></a>
 ## I-3.65 同期の変更結果
 
-[明細操作改善設計](transaction_workflow_improvements.md)を正本とする。DB commitのbefore/afterとサーバー受理結果から業務項目別の結果を生成し、既存件数APIを保ったまま同期結果へ追加する。並行ローカル変更を受信へ含めない。
+[明細操作改善設計](design/transaction_workflow_improvements.md)を正本とする。DB commitのbefore/afterとサーバー受理結果から業務項目別の結果を生成し、既存件数APIを保ったまま同期結果へ追加する。並行ローカル変更を受信へ含めない。
 
 <a id="i-3-66"></a>
 ## I-3.66 一括削除の原子境界
@@ -614,7 +616,7 @@ SummaryController.handleCloseMonthは開始時の粒度・年/月・鍵・認証
 <a id="i-3-68"></a>
 ## I-3.68 busy所有権と保存draft
 
-開始元認証・子処理への伝播・busy所有権・保存済み応答の境界は[非同期操作設計](async_session_boundaries.md)を適用する。
+開始元認証・子処理への伝播・busy所有権・保存済み応答の境界は[非同期操作設計](design/async_session_boundaries.md)を適用する。
 
 共通busy helperでフォームと関連ボタンの元状態を保持する。最初のawait前にdraftを固定し、操作ID/鍵/認証世代をDBへ伝播する。旧catch/finallyの通知/復元/閉鎖を禁止する。
 
@@ -636,3 +638,12 @@ point_payment_defaultsを任意のnullまたは{category_id,subcategory_id}と�
 ### I-3.47.1 移行操作の認証所有権
 
 MaintenanceControllerは移行開始時のcaptureRenderSessionと操作ownerを承認から表示完了まで保持する。cancelでowner/refresh世代を更新し、previewとbusy/loadingを破棄する。YoseDB.migrateArchivedMasterの第6任意options.isSessionValidをmutateBusinessへ合成し、開始元失効後のcommitを拒否する。旧catch/finallyは新ownerへ通知・選択・busyを反映しない。
+
+<a id="i-4-10"></a>
+## I-4.10 同期の往復・読取の削減
+
+詳細と計測は[同期性能設計](design/sync_performance.md)に従う。
+
+SyncManagerは同期試行ごとに`sentAfterReceive`を持つ。sendRequestの成功時に、fetch_stateなら偽、fetch_master以外の要求なら真にする。syncBidirectionalInPageは送信段の後に真である場合だけ再受信する。syncSharedMasterは、設定競合の確認を待たずに受信設定を確定した場合だけ、同期試行の`masterReceived`を真にする。再月締めの承認を待った後は偽に戻す。closeMonthは、未同期明細の有無にかかわらずclose_monthの前にsyncMasterBeforeSendを呼ぶ。commitMasterSyncは、内容が同じ設定と同期基点の暗号化済みレコードを書き換えない。`syncMasterBeforeSend`は、`masterReceived`が真で、手元の共有設定が同期基点と一致する場合だけfetch_masterを省く。同期基点は確定時に必ず書かれ、削除されない。単独のpush_diff・月締め前送信・遡及更新の試行では`masterReceived`が偽なので、常に取得する。応答のconflicts・archived_transactions・snapshot・transactionが他端末の設定を参照しても、端末で確定できるようにするためである。syncSharedMasterは、update_masterを送る場合だけ送信前にvalidateRemoteStateを行う。送らない場合は、commitMasterSyncが同じ候補を同じ規則で検証して原子的に確定する。
+
+GASの`handleAction`は1要求の範囲で`withStorageReadCache`を有効にする。キャッシュ対象は、アクティブSpreadsheet、シート参照、シート一覧から得たarchive月、読取本文である。読取は成功時だけ本文を保持する。saveJsonFile・確定記録・旧getOrCreateFileの書込は、書込前に該当本文を破棄する。そのため、journalの読み戻し検証や書込後の読取は実シートを読む。要求外の直接呼出しはキャッシュしない。保存JSONは空白なしで書き、既存の整形済みJSONも読む。`state_version`は`Utilities.computeDigest(SHA_256, 正規JSON, UTF_8)`の十六進である。端末は`computeStateVersion`（WebCrypto SHA-256）で同じ値を算出する。

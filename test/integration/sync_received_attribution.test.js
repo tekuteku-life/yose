@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { YoseDB } from '../../js/db.js';
 import { SyncManager } from '../../js/sync.js';
 import { sharedMasterConfig } from '../../js/logic/master_sync.js';
-import { generateDatabaseMasterKey, generateEd25519KeyPair, verifySignedRequest, canonicalJsonStringify } from '../../js/crypto.js';
+import { generateDatabaseMasterKey, generateEd25519KeyPair, verifySignedRequest, computeStateVersion } from '../../js/crypto.js';
 import { createMockIndexedDB } from '../helpers/idb_mock.js';
 import { transaction } from '../helpers/ui_fixture.js';
 
@@ -26,7 +26,7 @@ describe('downloaded transaction counts belong to the actual database commit', (
 			const request = JSON.parse(options.body); assert.equal((await verifySignedRequest(request, keys.publicKey)).valid, true);
 			if (request.action === 'update_master') remote.master_config = structuredClone(request.payload.master_config);
 			if (request.action === 'push_diff') remote.pending_diffs = structuredClone(request.payload.transactions);
-			return { ok: true, text: async () => JSON.stringify({ success: true, ...remote, state_version: canonicalJsonStringify(remote), ...(request.action === 'push_diff' ? { accepted_ids: request.payload.transactions.map(tx => tx.id) } : {}) }) };
+			return { ok: true, text: async () => JSON.stringify({ success: true, ...remote, state_version: await computeStateVersion(remote), ...(request.action === 'push_diff' ? { accepted_ids: request.payload.transactions.map(tx => tx.id) } : {}) }) };
 		} });
 		const commit = db.commitMasterSync.bind(db), entered = deferred(), release = deferred(); let held = false, outcome;
 		db.commitMasterSync = async (...args) => { if (!held) { held = true; entered.resolve(); await release.promise; } return commit(...args); };

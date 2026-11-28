@@ -6,7 +6,7 @@
 
 13,000件を超える明細での連続操作と、締め済み月の修正が同期・再締め完了待ちに阻害されていた。同期結果で口座設定などの変更も把握できるようにし、一覧からの一括削除・予定確定・ポイント分類設定・予定生成の重複除外を追加する。受入点検で発見した、再認証後の旧処理による保存・通知・画面更新と、PIN変更/鍵再生成の競合も是正する。
 
-要求と設計の正本は[改善要件](../transaction_workflow_improvements.md)、[非同期境界](../async_session_boundaries.md)、[認証](../auth_session_lifecycle.md)、[設計テスト監査](../design_test_audit.md)である。
+要求と設計の正本は[改善要件](../design/transaction_workflow_improvements.md)、[非同期境界](../design/async_session_boundaries.md)、[認証](../design/auth_session_lifecycle.md)、[設計テスト監査](../design_test_audit.md)である。
 
 ## 変更内容 (Changes)
 
