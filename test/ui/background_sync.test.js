@@ -72,7 +72,8 @@ describe('Installed PWA synchronization with a real HTTP server and Service Work
 			await driver.send('Page.setWebLifecycleState', { state: 'frozen' }, driver.sessionId);
 			server.release();
 			await until(() => server.actions.filter(action => action === 'fetch_state').length === 2);
-			assert.deepEqual(server.actions, ['fetch_state', 'fetch_master', 'push_diff', 'fetch_state']);
+			// The first receive settles the unchanged shared settings, so the worker sends the transaction without fetch_master.
+			assert.deepEqual(server.actions, ['fetch_state', 'push_diff', 'fetch_state']);
 			assert.equal(driver.requests.some(request => request.url === server.origin + '/gas'), false, 'The page must not perform the worker requests');
 			await driver.send('Page.setWebLifecycleState', { state: 'active' }, driver.sessionId);
 			await driver.waitFor("window.__yose_app.syncManager.lastResult?.status==='synced'&&!window.__yose_app.syncManager.isSyncing");

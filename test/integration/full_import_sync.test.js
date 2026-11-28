@@ -273,6 +273,7 @@ function createPendingSync({ fail = null, lock = null } = {}) {
 		acknowledgePendingImport: async submitted => { if (canonicalJsonStringify(submitted) !== canonicalJsonStringify(pending)) return false; pending = null; return true; },
 		getUnsyncedTransactions: async () => [],
 		hasUnsyncedMasterConfig: async () => false,
+		getMasterSyncBase: async () => null,
 		getSnapshot: async () => ({}),
 		getMasterConfig: async () => master(),
 		getTransaction: async () => null,

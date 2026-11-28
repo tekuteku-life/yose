@@ -73,7 +73,7 @@ export class SyncManager {
 	beginAttempt(parent = null) {
 		const valid = this.sessionGuard({ requirePrivateKey: false, parent });
 		this.assertSession(valid);
-		const attempt = { valid, sent: {}, received: {}, result: { status: 'syncing', synced_count: 0, downloaded_count: 0, pending_count: 0, pending_master: false, changes: { sent: {}, received: {} }, partial: false, error: null } };
+		const attempt = { valid, sent: {}, received: {}, sentAfterReceive: false, masterReceived: false, result: { status: 'syncing', synced_count: 0, downloaded_count: 0, pending_count: 0, pending_master: false, changes: { sent: {}, received: {} }, partial: false, error: null } };
 		this._attempt = attempt; this.lastResult = attempt.result; this.lastError = null; this.isSyncing = true;
 		return attempt;
 	}
@@ -239,10 +239,12 @@ export class SyncManager {
 			if (canonicalJsonStringify(sharedMasterConfig(await this.db.getMasterConfig())) !== canonicalJsonStringify(sharedLocal)) throw new MasterConflictError(conflicts, false, 'local_changed');
 			config = await validateChoices(choices);
 		}
-		await this.db.validateRemoteState(config, remoteState || {}, local);
 		if (!isSessionValid()) throw new Error('認証がロックまたは変更されました。解除後に設定を確認し直してください。');
 		let accepted = remote;
 		if (canonicalJsonStringify(config) !== canonicalJsonStringify(remote)) {
+			// Reject an invalid candidate before sending it; without an upload commitMasterSync validates the same candidate.
+			await this.db.validateRemoteState(config, remoteState || {}, local);
+			if (!isSessionValid()) throw new Error('認証がロックまたは変更されました。解除後に設定を確認し直してください。');
 			const response = await this.sendRequest('update_master', { master_config: config, base_version: canonicalJsonStringify(remote) }, { isSessionValid });
 			this.assertSession(isSessionValid);
 			if (response.master_conflict) throw new Error('設定マスタが別端末で更新されました。手元の変更を保持しています。手動差分同期で再取得してください。');
@@ -255,6 +257,8 @@ export class SyncManager {
 		this.assertSession(isSessionValid);
 		const committed = detail.config;
 		this.recordCommitted(attempt, detail);
+		// Settings received before waiting for the user's conflict choice may be outdated by now.
+		if (attempt && this._attempt === attempt) attempt.masterReceived = !conflicts.length;
 		this.masterConflictPaths = [];
 		if (canonicalJsonStringify(sharedMasterConfig(committed)) !== canonicalJsonStringify(sharedLocal)) {
 			for (const listener of this._masterListeners) Promise.resolve().then(() => { if (isSessionValid()) return listener(); }).catch(error => console.warn('Master view refresh failed:', error.message));
@@ -342,13 +346,20 @@ export class SyncManager {
 			if (!data?.success) throw new Error(data?.error || 'Server returned failure response');
 			return data;
 		};
-		try { const response = await Promise.race([request(), timeout]); this.assertSession(origin); return response; }
+		try { const response = await Promise.race([request(), timeout]); this.assertSession(origin); this.recordExchange(action); return response; }
 		catch (error) {
 			if (error.name === 'AbortError') throw new Error('同期通信がタイムアウトしました。サーバーで処理済みの可能性があります。接続を確認し、手動差分同期で最新状態を再取得してください。');
 			if (error instanceof TypeError || /Failed to fetch|fetch error|NetworkError/i.test(error.message)) throw new Error(`GASに接続できませんでした。ネット接続、GASの公開権限、保存URL（デプロイ済みの /exec）を確認してください。手元の変更は保持しています。詳細: ${error.message}`);
 			throw error;
 		} finally { clearTimeout(timer); }
 
+	}
+
+	/** A received fetch_state is the latest known server state until a later request changes it. */
+	recordExchange(action) {
+		const attempt = this._attempt;
+		if (!attempt || action === 'fetch_master') return;
+		attempt.sentAfterReceive = action !== 'fetch_state';
 	}
 
 	async sendAction(action, payload, options) {
@@ -386,9 +397,7 @@ export class SyncManager {
 		const unsynced = await this.db.getUnsyncedTransactions();
 		this.assertSession(isSessionValid);
 		if (!unsynced?.length) return { status: 'up_to_date', synced_count: 0, downloaded_count: 0 };
-		const remoteMaster = await this.sendRequest('fetch_master', {}, { keepalive, isSessionValid });
-		this.assertSession(isSessionValid);
-		await this.syncSharedMaster(remoteMaster.master_config, null, { isSessionValid });
+		await this.syncMasterBeforeSend({ keepalive, isSessionValid });
 		this.assertSession(isSessionValid);
 		const response = await this.sendRequest('push_diff', { transactions: unsynced }, { keepalive, isSessionValid });
 		const committed = await this.db.commitSyncResponse(unsynced, { ...response, accepted_ids: response.accepted_ids || unsynced.map(tx => tx.id) }, { isSessionValid });
@@ -396,6 +405,22 @@ export class SyncManager {
 		this.recordCommitted(attempt, committed);
 		this.lastSyncedAt = new Date().toISOString();
 		return { status: 'synced', synced_count: committed.synced_count, downloaded_count: committed.downloaded_count, response };
+	}
+
+	/**
+	 * Reconciles shared settings before a send: the request may reference settings only this device has, and the
+	 * response may hold rows that use settings only the server has. fetch_master is skipped only when this attempt
+	 * already received and committed the server settings and the local shared settings have not changed since.
+	 */
+	async syncMasterBeforeSend({ keepalive = false, isSessionValid }) {
+		if (this._attempt?.masterReceived) {
+			const [base, local] = await Promise.all([this.db.getMasterSyncBase(), this.db.getMasterConfig()]);
+			this.assertSession(isSessionValid);
+			if (canonicalJsonStringify(sharedMasterConfig(local)) === canonicalJsonStringify(base)) return;
+		}
+		const remote = await this.sendRequest('fetch_master', {}, { keepalive, isSessionValid });
+		this.assertSession(isSessionValid);
+		await this.syncSharedMaster(remote.master_config, null, { isSessionValid });
 	}
 
 	async downloadTransactions(approveMasterConflict = null, { isSessionValid: parent = null } = {}) {
@@ -480,6 +505,8 @@ export class SyncManager {
 			if (awaiting.length) {
 				const months = [...new Set(awaiting.flatMap(affectedMonths))].sort();
 				if (!approveReclose || !await approveReclose(awaiting, months)) return await this.finishAttempt(attempt, { status: 'approval_required', synced_count: syncedCount, downloaded_count: downloadedCount, pending_count: pending.length });
+				// Another device may have changed the settings while the user was confirming.
+				attempt.masterReceived = false;
 				this.assertSession(attempt.valid);
 				for (const tx of awaiting) {
 					if (!await this.db.approveTransactionReclose(tx, months, { isSessionValid: attempt.valid })) return await this.finishAttempt(attempt, { status: 'approval_required', synced_count: syncedCount, downloaded_count: downloadedCount, pending_count: (await this.db.getUnsyncedTransactions()).length });
@@ -491,11 +518,14 @@ export class SyncManager {
 			syncedCount += uploaded.synced_count;
 			downloadedCount += uploaded.downloaded_count;
 			pendingCount = (await this.db.getUnsyncedTransactions()).length;
-			stage = '再受信';
-			const last = await this.downloadTransactions(approveMasterConflict, { isSessionValid: attempt.valid });
-			this.assertSession(attempt.valid);
-			downloadedCount += last.count;
-			pendingCount = (await this.db.getUnsyncedTransactions()).length;
+			// Without a change sent after the first receive, that receive is already the latest committed state.
+			if (attempt.sentAfterReceive) {
+				stage = '再受信';
+				const last = await this.downloadTransactions(approveMasterConflict, { isSessionValid: attempt.valid });
+				this.assertSession(attempt.valid);
+				downloadedCount += last.count;
+				pendingCount = (await this.db.getUnsyncedTransactions()).length;
+			}
 			this.assertSession(attempt.valid);
 			this.lastSyncedAt = new Date().toISOString();
 			return await this.finishAttempt(attempt, { status: 'synced', synced_count: syncedCount, downloaded_count: downloadedCount, pending_count: (await this.db.getUnsyncedTransactions()).length });
@@ -515,6 +545,9 @@ export class SyncManager {
 		const isSessionValid = this.sessionGuard({ parent: attempt.valid });
 		try {
 			await this.pushPending({ isSessionValid });
+			this.assertSession(isSessionValid);
+			// The closed records and summaries may use settings added on another device, even with nothing pending.
+			await this.syncMasterBeforeSend({ isSessionValid });
 			this.assertSession(isSessionValid);
 			const response = await this.sendRequest('close_month', {
 				target_month: targetMonth,
@@ -556,9 +589,7 @@ export class SyncManager {
 			} else {
 				submitted = await this.db.putTransaction(requested, { expectedTransactions: expected ? [expected] : [], isSessionValid });
 			}
-			const remoteMaster = await this.sendRequest('fetch_master', {}, { isSessionValid });
-			this.assertSession(isSessionValid);
-			await this.syncSharedMaster(remoteMaster.master_config, null, { isSessionValid });
+			await this.syncMasterBeforeSend({ isSessionValid });
 			this.assertSession(isSessionValid);
 
 			const response = await this.sendRequest('retroactive_update', {

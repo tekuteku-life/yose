@@ -23,6 +23,7 @@
 | [明細操作・同期・大量データの改善](design/transaction_workflow_improvements.md) | R/E/I-3.65〜3.71の同期結果・一括削除・確定・busy・性能・予定重複・ポイント既定の正本である。 |
 | [GAS認証是正](design/gas_auth_hardening.md) | 管理登録・時刻/点検証・永続再送拒否の正本である。 |
 | [バックグラウンド同期](design/background_sync.md) | インストール済みPWAの同期Worker委譲、鍵の一時保持、原子的な結果反映である。 |
+| [同期性能](design/sync_performance.md) | R/E/I-4.10の往復・転送量・GAS読取の削減、状態版ダイジェスト、新旧混在時の扱いと計測である。 |
 | [非同期操作の開始元認証と所有権](design/async_session_boundaries.md) | 保存中操作と旧完了非干渉の横展開である。 |
 | [Auth/Coordinator/SyncStatusの開始元寿命](design/auth_session_lifecycle.md) | 認証境界の再入設計と確認状況である。 |
 | [Coordinator/SyncStatusの受入補完](design/coordinator_sync_acceptance.md) | 同期状態表示の既存assertと追加観点である。 |

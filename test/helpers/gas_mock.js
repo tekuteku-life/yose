@@ -192,10 +192,13 @@ export class MockGasEnvironment {
 		};
 
 		globalThis.Utilities = {
-			DigestAlgorithm: { SHA_512: 'SHA_512' },
-			computeDigest: (algorithm, dataArray) => {
-				const buf = Buffer.from(dataArray);
-				const hash = crypto.createHash('sha512').update(buf).digest();
+			DigestAlgorithm: { SHA_256: 'SHA_256', SHA_512: 'SHA_512' },
+			Charset: { UTF_8: 'UTF_8' },
+			// Mirrors Utilities.computeDigest(algorithm, value[, charset]) for byte arrays and strings.
+			computeDigest: (algorithm, value, charset) => {
+				if (typeof value === 'string' && charset !== 'UTF_8') throw new Error('Unsupported charset');
+				const buf = typeof value === 'string' ? Buffer.from(value, 'utf8') : Buffer.from(value);
+				const hash = crypto.createHash({ SHA_256: 'sha256', SHA_512: 'sha512' }[algorithm]).update(buf).digest();
 				return Array.from(hash).map(b => (b > 127 ? b - 256 : b));
 			},
 			base64Decode: (base64) => {

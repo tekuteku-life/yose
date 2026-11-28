@@ -1,7 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { YoseDB } from '../../js/db.js';
-import { generateDatabaseMasterKey, canonicalJsonStringify } from '../../js/crypto.js';
+import { generateDatabaseMasterKey, canonicalJsonStringify, computeStateVersion } from '../../js/crypto.js';
 import { transaction } from '../helpers/ui_fixture.js';
 import { investmentAtDate } from '../../js/logic/investment.js';
 import { dataIntegrity } from '../../js/logic/data_integrity.js';
@@ -177,7 +177,14 @@ it('atomically tracks complete archive reception and invalidates that proof on s
 	const db = new YoseDB(); await db.init(); db.setEncryptionKey(await generateDatabaseMasterKey());
 	const master = await db.getMasterConfig(), snapshot = await db.getSnapshot();
 	assert.equal((await db.getAnalyticsState()).historyOptions.historyComplete, false);
-	const remoteState = { master_config: master, snapshot, pending_diffs: [], archived_transactions: [], archive_months: [] }; remoteState.state_version = canonicalJsonStringify(remoteState);
+	const remoteState = { master_config: master, snapshot, pending_diffs: [], archived_transactions: [], archive_months: [] };
+	// Neither the pre-digest full canonical text nor a digest of other content proves that this response is the whole server state.
+	for (const version of [canonicalJsonStringify(remoteState), await computeStateVersion({ ...remoteState, archive_months: ['2026-01'] }), null]) {
+		await db.commitMasterSync(master, master, { remoteState: { ...remoteState, state_version: version } });
+		assert.equal((await db.getAnalyticsState()).historyOptions.historyComplete, false);
+	}
+	remoteState.state_version = await computeStateVersion(remoteState);
+	assert.match(remoteState.state_version, /^[0-9a-f]{64}$/);
 	await db.commitMasterSync(master, master, { remoteState });
 	assert.equal((await db.getAnalyticsState()).historyOptions.historyComplete, true);
 	const backup = await db.exportFullData(); assert.equal(backup.summary_snapshot.archiveHistoryComplete, undefined);
@@ -190,7 +197,7 @@ it('atomically tracks complete archive reception and invalidates that proof on s
 it('does not mark archives complete when a later master response replaced the fetched snapshot', async () => {
 	const db = new YoseDB(); await db.init(); db.setEncryptionKey(await generateDatabaseMasterKey());
 	const master = await db.getMasterConfig(), snapshot = await db.getSnapshot();
-	const remote = { master_config: master, snapshot, pending_diffs: [], archived_transactions: [], archive_months: [] }; remote.state_version = canonicalJsonStringify(remote);
+	const remote = { master_config: master, snapshot, pending_diffs: [], archived_transactions: [], archive_months: [] }; remote.state_version = await computeStateVersion(remote);
 	remote.snapshot = { ...snapshot, calculated_at: '2026-10-24T12:00:00Z' };
 	await db.commitMasterSync(master, master, { remoteState: remote });
 	assert.equal((await db.getAnalyticsState()).historyOptions.historyComplete, false);
@@ -198,7 +205,7 @@ it('does not mark archives complete when a later master response replaced the fe
 it('retries a coherent analytics read when complete transaction replacement changes a same-content snapshot', async () => {
 	const db = new YoseDB(); await db.init(); db.setEncryptionKey(await generateDatabaseMasterKey()); await db.putTransaction(transaction('a'));
 	const master = await db.getMasterConfig(), snapshot = await db.getSnapshot();
-	const remote = { master_config: master, snapshot, pending_diffs: await db.getTransactions(), archived_transactions: [], archive_months: [] }; remote.state_version = canonicalJsonStringify(remote);
+	const remote = { master_config: master, snapshot, pending_diffs: await db.getTransactions(), archived_transactions: [], archive_months: [] }; remote.state_version = await computeStateVersion(remote);
 	await db.commitMasterSync(master, master, { remoteState: remote });
 	const plan = await db.prepareReplacementImport({ export_type: 'transactions', transactions: [] });
 	const capture = db.captureImportState.bind(db); let once = true;

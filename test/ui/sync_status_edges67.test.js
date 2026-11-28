@@ -5,8 +5,9 @@ import {gateMethod,waitGate,releaseGate,unlockWorkflow} from '../helpers/workflo
 const f=useBrowser();
 const raw=d=>d.evaluate('(async()=>({business:await window.__yose_app.db.captureImportState(),keys:await window.__yose_app.db.getAllRaw("security_keys"),settings:await window.__yose_app.db.getAllRaw("settings")}))()');
 const view=d=>d.evaluate('({badge:document.querySelector("#sync-badge").textContent,title:document.querySelector("#sync-badge").title,busy:document.querySelector("#sync-badge").getAttribute("aria-busy"),result:document.querySelector("#sync-last-result").textContent,header:document.querySelector("#btn-header-sync").disabled,manual:document.querySelector("#btn-manual-sync").disabled})');
-uiCase67(f,'keeps the new badge and draft after an obsolete pending-import badge read completes',async d=>{
-	await gateMethod(d,'window.__yose_app.db','getPendingImport',{afterRead:true});
+// Each awaited badge read is a point where an older render session can resume after a newer unlock.
+for(const [label,method] of [['pending-import','getPendingImport'],['unsynced-settings','hasUnsyncedMasterConfig']])uiCase67(f,`keeps the new badge and draft after an obsolete ${label} badge read completes`,async d=>{
+	await gateMethod(d,'window.__yose_app.db',method,{afterRead:true});
 	try{
 		await d.evaluate('void(window.__oldBadge67=window.__yose_app.syncStatusController.updateSyncBadge())');await waitGate(d);await unlockWorkflow(d);await d.fill('#input-memo','NEW_BADGE_DRAFT');
 		const expected=await view(d),before=await raw(d);await releaseGate(d);await d.evaluate('window.__oldBadge67');

@@ -1,5 +1,9 @@
 # 外部・内部設計と既存テストの網羅性監査
 
+## 同期の往復・転送量・保存読取の削減（R/E/I-4.10）
+
+[同期性能設計](design/sync_performance.md)を正本とする。`test/integration/sync_request_efficiency.test.js`は実GASの署名付き`doPost`で通信順序をassertする。対象は、変更なしの受信1回、他端末変更の受信、明細送信後の再受信、設定変更後の再受信、同期途中の設定追加の先行送信、単独送信（保存後・初回端末・設定変更後）での`fetch_master`の維持である。他端末が追加した費目を参照する`push_diff`競合・`close_month`の締め明細と集計（未同期0件の月締めを含む）・`retroactive_update`競合も、端末で確定できることをassertする。設定競合の選択後と再月締めの承認後に設定を取得し直すこと、変わらない設定・基点の暗号文を書き換えないこともassertする。あわせて、64桁ダイジェストの完全性印と、旧形式基点の完全インポート拒否もassertする。`test/unit/gas_storage_cache.test.js`は、push_diffで各業務シートを1回だけ読むこと、要求間・要求外でキャッシュしないこと、読取失敗を値として保持しないこと、空白なし保存と旧整形JSONの読取、Utilities有無でのダイジェスト一致を検査する。journal読み戻し不一致の検出（`coverage67_gas_storage`）と、検証中の鍵世代変更の拒否（`coverage67_sync`の無送信・送信前の2経路）は既存試験で維持する。Worker経路は結合/UIの`background_sync`で新しい順序を検査する。実GASのサービス時間・回線・実機の処理時間は未検証である。
+
 ## バックグラウンド同期（R-4.1、R-4.3、E-4.1）
 
 [同期設計](design/background_sync.md)を正本とする。`test/integration/background_sync.test.js`は署名付き多段通信、暗号化結果、編集/ロック時の全ストア保持、部分成功、送信後の無条件再試行拒否、確認前の件数保持をassertする。`test/unit/background_sync_client.test.js`は登録・活性化・MessageChannel・取消・応答不明の境界を検査する。`test/ui/background_sync.test.js`は実HTTP/実Service Workerで画面凍結中の送信と再受信、復帰後の同期済み/暗号化保存をassertする。インストール状態判定だけは模擬であり、Android実機と本番GASの通信は未検証である。

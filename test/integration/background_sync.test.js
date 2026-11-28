@@ -37,7 +37,8 @@ describe('Background synchronization commits the original encrypted snapshot ato
 		const f = await fixture();
 		const result = await f.manager.syncBidirectional();
 		assert.equal(result.status, 'synced'); assert.equal(result.synced_count, 1);
-		assert.deepEqual(f.actions, ['fetch_state', 'fetch_master', 'push_diff', 'fetch_state']);
+		// The first receive already settled the unchanged shared settings, so only the transaction is sent before re-receiving.
+		assert.deepEqual(f.actions, ['fetch_state', 'push_diff', 'fetch_state']);
 		assert.equal((await f.db.getTransaction('background-local')).sync_status, 'synced');
 		const state = f.output().state;
 		assert.ok(state.transactions.every(record => record.encrypted && !Object.hasOwn(record, 'amount')));

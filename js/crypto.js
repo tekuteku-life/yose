@@ -245,6 +245,18 @@ export function canonicalJsonStringify(obj) {
 }
 
 /**
+ * Version of a fetched server state: SHA-256 (lowercase hex) of the canonical JSON of its parts,
+ * computed exactly as GAS reports it in fetch_state.state_version.
+ * @param {{ master_config?: any, snapshot?: any, pending_diffs?: any, archived_transactions?: any, archive_months?: any }} state
+ * @returns {Promise<string>}
+ */
+export async function computeStateVersion(state) {
+	const text = canonicalJsonStringify({ master_config: state.master_config, snapshot: state.snapshot, pending_diffs: state.pending_diffs, archived_transactions: state.archived_transactions, archive_months: state.archive_months });
+	const digest = new Uint8Array(await getSubtle().digest('SHA-256', new TextEncoder().encode(text)));
+	return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
  * Build canonical string representation for signing
  */
 export function buildSignString(action, timestamp, payload) {

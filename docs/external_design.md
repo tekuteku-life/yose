@@ -327,13 +327,13 @@ GAS Web AppはGoogleログイン不要のANYONE_ANONYMOUS、実行主体USER_DEP
 
 | action | 入力契約 | 成功時の観測可能な結果 |
 |---|---|---|
-| fetch_state | 署名済み取得要求 | master_config、snapshot、pending_diffs、archived_transactions、archive_months、state_versionを返す |
+| fetch_state | 署名済み取得要求 | master_config、snapshot、pending_diffs、archived_transactions、archive_months、state_versionを返す。state_versionは前記5項目の正規JSONのSHA-256（64桁の小文字十六進）であり、状態本文を重ねて返さない |
 | fetch_master | 署名済み取得要求 | 共有master_configを返す。明細全アーカイブを転送しない |
 | push_diff | transactions | 未締め明細の統合、snapshotを返す。締め済みへの未承認到達は拒否する |
 | update_master | master_configとbase_version | 共有設定を版比較して保存し、競合時はmaster_conflictと現行master_configを返す |
 | close_month | target_month、承認したapproved_planned | 承認集合と版が一致した月を締め、snapshotを返す |
 | retroactive_update | transaction、任意previous_target_month、再締め承認 | 締め月変更と後続集計を更新し、競合版は上書きしない |
-| replace_import | import_id・data内の種別/固定内容・base_version | 対象種別を置換しimport_id/imported_atと受理データを返す。同一ID再送は結果回収、異内容/基点競合は拒否する |
+| replace_import | import_id・data内の種別/固定内容・base_version（取得したstate_version） | 対象種別を置換しimport_id/imported_atと受理データを返す。同一ID再送は結果回収、異内容/基点競合は拒否する |
 
 
 <span id="e-5"></span>
@@ -829,3 +829,8 @@ R-3.55〜58を表示・操作契約とする。設定に「データ情報」、
 ## E-3.71 ポイント相殺設定
 
 設定画面に有効な収入費目と配下内訳を選ぶ欄を設ける。ポイント入力時は適用先または未設定/無効の再設定案内を示す。専用ポイント口座の選択は維持する。
+
+<a id="e-4-10"></a>
+## E-4.10 同期の通信順序
+
+詳細は[同期性能設計](design/sync_performance.md)に従う。手動・自動の双方向同期は`fetch_state`で受信する。その後、送信すべき共有設定または明細がある場合だけ送信し、送信した場合に限り`fetch_state`で再受信する。双方向同期の送信段では、同じ試行で受信した共有設定から手元が変わっていなければ`fetch_master`を省く。受信後に設定競合の選択や再月締めの承認を待った場合は、送信前に取得し直す。保存後の自動送信・月締め・遡及更新は単独の送信なので、必ず先に`fetch_master`で設定を取得する。月締めは未同期明細がなくても取得する。失敗時に表示する段階名（受信/送信/再受信）は実行した段階だけである。`fetch_state.state_version`の形式はE-4.APIに従い、アプリとGASの新旧が混在しても同期は継続する。ただし、全履歴受信の証拠は両方の更新後に付く。

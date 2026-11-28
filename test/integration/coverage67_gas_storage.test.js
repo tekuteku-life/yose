@@ -27,7 +27,7 @@ describe('review67 signed GAS storage recovery and malformed envelopes', () => {
 		gas.saveJsonFile('replacement_commit.json', { id: 'expected' }); if (journal !== null) gas.saveJsonFile('replacement_journal.json', journal); const before = raw(), response = await post('fetch_state', {}); assert.equal(response.success, false); assert.match(response.error, /復旧記録が不正/); assert.deepEqual(raw(), before);
 	});
 	it('refuses a corrupt serialized commit marker before reading or changing any business collection', async () => {
-		gas.saveJsonFile('replacement_commit.json', { id: 'expected' }); env.spreadsheet.getSheetByName('replacement_commit').rows = ['{broken']; const before = raw(), response = await post('fetch_state', {}); assert.equal(response.success, false); assert.match(response.error, /復旧記録が不正/); assert.deepEqual(raw(), before);
+		gas.saveJsonFile('replacement_commit.json', { id: 'expected' }); env.spreadsheet.getSheetByName('replacement_commit').rows = ['{broken']; const before = raw(), response = await post('fetch_state', {}); assert.equal(response.success, false); assert.match(response.error, /確定記録を読み取れません/); assert.deepEqual(raw(), before);
 	});
 	it('does not commit business data if its saved mutation journal cannot be read back identically', async () => {
 		gas.saveJsonFile('replacement_journal.json', { id: 'old', writes: [] }); const sheet = env.spreadsheet.getSheetByName('replacement_journal'), getRange = sheet.getRange.bind(sheet), before = business();

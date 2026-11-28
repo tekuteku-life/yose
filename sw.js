@@ -2,7 +2,7 @@
  * Yoseatsume Kakeibo - Service Worker (Offline Cache Control & Forced Update)
  */
 
-const CACHE_NAME = 'yose-cache-v1.22.0';
+const CACHE_NAME = 'yose-cache-v1.22.1';
 const ASSETS_TO_CACHE = [
 	'./',
 	'./index.html',

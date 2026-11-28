@@ -12,7 +12,7 @@ import { StorageEngine } from './storage_engine.js';
 import { BackupMerger } from './backup_merger.js';
 import { prepareReplacementData, assertReplacementReferences, IMPORT_CONFIRMATION_WORD } from './backup_replacement.js';
 import { formatDate, calculateCreditCardDebitDate } from '../logic/date_utils.js';
-import { canonicalJsonStringify } from '../crypto.js';
+import { canonicalJsonStringify, computeStateVersion } from '../crypto.js';
 import { createCreditCardSettlementTransaction, planRecurringTransactions } from '../logic/transaction_factory.js';
 import { SHARED_MASTER_FIELDS, sharedMasterConfig, mergeMasterConfigs } from '../logic/master_sync.js';
 import { businessChanges, countBusinessChanges } from '../logic/sync_changes.js';
@@ -139,6 +139,7 @@ export class YoseDB extends StorageEngine {
 	async commitMasterSync(submittedLocal, acceptedShared, { isSessionValid = null, remoteState = null, includeChanges = false } = {}) {
 		const key = this.encryptionKey, generation = this.keyGeneration;
 		const valid = () => this.encryptionKey === key && this.keyGeneration === generation && (!isSessionValid || isSessionValid());
+		const versionMatches = typeof remoteState?.state_version === 'string' && remoteState.state_version === await computeStateVersion(remoteState);
 		while (true) {
 			if (!valid()) throw new Error('認証がロックまたは変更されました。解除後に確認し直してください。');
 			const expected = await this.captureImportState();
@@ -147,15 +148,17 @@ export class YoseDB extends StorageEngine {
 			dataIntegrity.assertChange(before, next, { allowArchivedReferences: true });
 			const changeIds = businessChanges(before, next), changes = countBusinessChanges(changeIds);
 			let downloadedCount = 0;
-			const replacements = { master: await this.encryptRecord(next.master_config), base: await this.encryptRecord(sharedMasterConfig(acceptedShared)) };
+			// Keep the stored ciphertext of unchanged settings and base, as mutateBusiness does, so a receive without changes writes nothing.
+			const base = sharedMasterConfig(acceptedShared), replacements = {};
+			if ((key && !expected.master?.encrypted) || canonicalJsonStringify(before.master_config) !== canonicalJsonStringify(next.master_config)) replacements.master = await this.encryptRecord(next.master_config);
+			if (!expected.base || (key && !expected.base.encrypted) || canonicalJsonStringify(await this.decryptRecord(expected.base)) !== canonicalJsonStringify(base)) replacements.base = await this.encryptRecord(base);
 			if (remoteState) {
 				if (Object.hasOwn(remoteState, 'archive_months')) {
 					if (!Array.isArray(remoteState.archive_months) || remoteState.archive_months.some(month => typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) throw new Error('受信アーカイブ月の形式が不正です。');
 					replacements.archiveMonths = structuredClone(remoteState.archive_months);
 				}
 				replacements.snapshot = await this.encryptRecord(next.summary_snapshot);
-				const remoteVersion = canonicalJsonStringify({ master_config: remoteState.master_config, snapshot: remoteState.snapshot, pending_diffs: remoteState.pending_diffs, archived_transactions: remoteState.archived_transactions, archive_months: remoteState.archive_months });
-				if (replacements.snapshot.encrypted && remoteState.state_version === remoteVersion && Array.isArray(remoteState.archived_transactions) && Array.isArray(remoteState.pending_diffs) && Array.isArray(remoteState.archive_months)) {
+				if (replacements.snapshot.encrypted && versionMatches && Array.isArray(remoteState.archived_transactions) && Array.isArray(remoteState.pending_diffs) && Array.isArray(remoteState.archive_months)) {
 					replacements.snapshot.archiveHistoryComplete = true;
 					replacements.snapshot.archiveMonths = structuredClone(remoteState.archive_months);
 				}
